@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Community Connect Group – Unite. Grow. Thrive.</title>
+  <meta name="description" content="Welcome to the Community Connect Group – promoting personal wellness, community savings, and mutual social support for all." />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800;900&family=Great+Vibes&display=swap" rel="stylesheet" />
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%; height: 100%;
+      font-family: 'Montserrat', sans-serif;
+      background: #111;
+      overflow: hidden;
+    }
+
+    /* ═══════════════════════════════════════
+       BLURRED BACKGROUND CAROUSEL
+    ═══════════════════════════════════════ */
+    #bg-carousel {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+    }
+
+    .bg-slide {
+      position: absolute;
+      inset: 0;
+      background-size: cover;
+      background-position: center;
+      /* slightly visible — reduced blur, more brightness */
+      filter: blur(7px) brightness(0.52) saturate(1.1);
+      transform: scale(1.07);
+      opacity: 0;
+      /* slower transition — 2.5s fade */
+      transition: opacity 2.5s ease, transform 18s ease-out;
+      will-change: opacity, transform;
+    }
+
+    .bg-slide.active {
+      opacity: 1;
+      transform: scale(1.0);
+    }
+
+    /* Dark vignette overlay */
+    #bg-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      background:
+        radial-gradient(ellipse at 50% 60%, rgba(0,0,0,0.05) 0%, rgba(0,0,0,0.55) 100%),
+        linear-gradient(180deg, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0.05) 45%, rgba(0,0,0,0.55) 100%);
+      pointer-events: none;
+    }
+
+    /* ═══════════════════════════════════════
+       FRAME
+    ═══════════════════════════════════════ */
+    #canvas {
+      position: relative;
+      z-index: 2;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #mockup {
+      position: relative;
+      width: min(1380px, 100%);
+      height: min(820px, 100vh);
+      border: 2.5px solid rgba(255,255,255,0.80);
+      box-shadow:
+        0 0 0 1px rgba(255,255,255,0.05),
+        0 32px 90px rgba(0,0,0,0.80),
+        0 0 140px rgba(242,140,0,0.08);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: transparent;
+    }
+
+    /* ═══════════════════════════════════════
+       NAV BAR
+    ═══════════════════════════════════════ */
+    #navbar {
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 36px;
+      height: 62px;
+      background: rgba(6,6,6,0.65);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border-bottom: 1px solid rgba(255,255,255,0.07);
+    }
+
+    .nav-logo-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .nav-logo-icon {
+      width: 38px; height: 38px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #F28C00, #ff6a00);
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 0 16px rgba(242,140,0,0.55);
+      flex-shrink: 0;
+    }
+    .nav-logo-icon svg { width: 20px; height: 20px; }
+    .nav-brand {
+      font-size: 0.66rem;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      color: #fff;
+      text-transform: uppercase;
+      line-height: 1.3;
+      max-width: 130px;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      list-style: none;
+    }
+    .nav-links li a {
+      font-size: 0.68rem;
+      font-weight: 700;
+      letter-spacing: 0.09em;
+      color: rgba(255,255,255,0.72);
+      text-decoration: none;
+      padding: 6px 15px;
+      border-radius: 999px;
+      transition: color 0.2s, background 0.2s;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .nav-links li a:hover { color: #fff; background: rgba(255,255,255,0.10); }
+    .nav-links li a.active { background: #F28C00; color: #fff; }
+
+    /* ── Auth CTA button (replaces search box) ── */
+    .nav-auth-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 20px;
+      background: linear-gradient(135deg, #F28C00 0%, #ff6a00 100%);
+      color: #fff;
+      font-size: 0.68rem;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      text-decoration: none;
+      border-radius: 999px;
+      border: none;
+      cursor: pointer;
+      flex-shrink: 0;
+      box-shadow: 0 4px 18px rgba(242,140,0,0.45);
+      transition: background 0.22s, transform 0.18s, box-shadow 0.22s;
+    }
+    .nav-auth-btn:hover {
+      background: linear-gradient(135deg, #E07800 0%, #e05800 100%);
+      transform: translateY(-2px);
+      box-shadow: 0 8px 28px rgba(242,140,0,0.60);
+    }
+    .nav-auth-btn svg { width: 14px; height: 14px; stroke: #fff; flex-shrink: 0; }
+
+    /* ═══════════════════════════════════════
+       CENTERED MAIN CONTENT
+    ═══════════════════════════════════════ */
+    #content-layer {
+      position: absolute;
+      inset: 62px 0 60px 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 48px;
+      z-index: 10;
+    }
+
+    #content-box {
+      width: 100%;
+      max-width: 860px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 0;
+    }
+
+    /* Group Detail */
+    .lp-label {
+      font-size: 0.60rem;
+      font-weight: 800;
+      letter-spacing: 0.22em;
+      color: #F28C00;
+      text-transform: uppercase;
+      margin-bottom: 10px;
+      text-shadow: 0 0 20px rgba(242,140,0,0.7);
+    }
+    .lp-desc {
+      font-size: 0.80rem;
+      color: rgba(255,255,255,0.82);
+      line-height: 1.80;
+      margin-bottom: 22px;
+      max-width: 600px;
+      text-shadow: 0 1px 10px rgba(0,0,0,0.8);
+    }
+
+    /* Divider */
+    .lp-divider {
+      width: 60px;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, #F28C00, transparent);
+      border-radius: 2px;
+      margin-bottom: 20px;
+    }
+
+    /* Motto */
+    .motto-line {
+      font-size: 0.60rem;
+      font-weight: 800;
+      letter-spacing: 0.16em;
+      color: rgba(255,255,255,0.52);
+      text-transform: uppercase;
+      margin-bottom: 2px;
+    }
+    .motto-script {
+      font-family: 'Great Vibes', cursive;
+      font-size: 2.6rem;
+      color: #ffffff;
+      line-height: 1.1;
+      margin-bottom: 26px;
+      text-shadow: 0 2px 22px rgba(0,0,0,0.85);
+    }
+
+    /* Activities title */
+    .activities-title {
+      font-size: 1.0rem;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      color: #ffffff;
+      text-transform: uppercase;
+      line-height: 1.25;
+      margin-bottom: 16px;
+      text-shadow: 0 2px 16px rgba(0,0,0,0.85);
+    }
+
+    /* Quote boxes — side by side */
+    .quotes-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      width: 100%;
+      margin-bottom: 22px;
+    }
+    .quote-box {
+      border: 1.5px solid rgba(242,140,0,0.65);
+      border-radius: 8px;
+      padding: 13px 18px;
+      font-size: 0.72rem;
+      color: rgba(255,255,255,0.85);
+      line-height: 1.65;
+      background: rgba(0,0,0,0.38);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      transition: background 0.25s, border-color 0.25s, transform 0.2s;
+      text-align: left;
+    }
+    .quote-box:hover {
+      background: rgba(242,140,0,0.12);
+      border-color: #F28C00;
+      transform: translateY(-2px);
+    }
+    .quote-box em { color: rgba(255,255,255,0.42); font-style: normal; }
+
+    /* CTA */
+    .cta-btn {
+      display: inline-block;
+      padding: 12px 44px;
+      background: #F28C00;
+      color: #fff;
+      font-size: 0.70rem;
+      font-weight: 800;
+      letter-spacing: 0.17em;
+      text-transform: uppercase;
+      border-radius: 999px;
+      border: none;
+      cursor: pointer;
+      transition: background 0.22s, transform 0.18s, box-shadow 0.22s;
+      box-shadow: 0 4px 24px rgba(242,140,0,0.45);
+    }
+    .cta-btn:hover {
+      background: #E07800;
+      transform: translateY(-3px);
+      box-shadow: 0 10px 32px rgba(242,140,0,0.60);
+    }
+
+    /* ═══════════════════════════════════════
+       DOTS ONLY (no buttons, no counter)
+    ═══════════════════════════════════════ */
+    #carousel-controls {
+      position: absolute;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      z-index: 20;
+    }
+
+    .dot {
+      width: 5px; height: 5px;       /* smaller dots */
+      border-radius: 50%;
+      background: rgba(255,255,255,0.28);
+      cursor: pointer;
+      border: none;
+      padding: 0;
+      transition: background 0.3s, transform 0.3s, width 0.3s;
+    }
+    .dot.active {
+      background: #F28C00;
+      transform: scale(1.5);
+      width: 16px;                    /* active dot stretches into pill */
+      border-radius: 4px;
+    }
+
+    /* ═══════════════════════════════════════
+       RESPONSIVE
+    ═══════════════════════════════════════ */
+    @media (max-width: 780px) {
+      html, body { overflow: auto; }
+      #canvas { height: auto; min-height: 100vh; }
+      #mockup  { height: auto; min-height: 100vh; }
+      #bg-carousel, #bg-overlay { position: fixed; }
+      #content-layer { position: relative; inset: unset; padding: 80px 24px 80px; }
+      .quotes-row { grid-template-columns: 1fr; }
+      .nav-auth-btn { display: none; }
+      .motto-script { font-size: 2rem; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ══════ BLURRED BACKGROUND SLIDES (people & community) ══════ -->
+<div id="bg-carousel" aria-hidden="true">
+  <!-- Community group meeting -->
+  <div class="bg-slide active" style="background-image:url('https://images.unsplash.com/photo-1529156069898-49953e39b3ac?w=1600&q=85&fit=crop')"></div>
+  <!-- Team around table -->
+  <div class="bg-slide" style="background-image:url('https://images.unsplash.com/photo-1517048676732-d65bc937f952?w=1600&q=85&fit=crop')"></div>
+  <!-- Diverse group discussion -->
+  <div class="bg-slide" style="background-image:url('https://images.unsplash.com/photo-1582213782179-e0d53f98f2ca?w=1600&q=85&fit=crop')"></div>
+  <!-- Volunteers together -->
+  <div class="bg-slide" style="background-image:url('https://images.unsplash.com/photo-1593113598332-cd288d649433?w=1600&q=85&fit=crop')"></div>
+  <!-- People in circle unity -->
+  <div class="bg-slide" style="background-image:url('https://images.unsplash.com/photo-1515187029135-18ee286d815b?w=1600&q=85&fit=crop')"></div>
+  <!-- Team high five celebration -->
+  <div class="bg-slide" style="background-image:url('https://images.unsplash.com/photo-1531482615713-2afd69097998?w=1600&q=85&fit=crop')"></div>
+  <!-- Community handshake -->
+  <div class="bg-slide" style="background-image:url('https://images.unsplash.com/photo-1504711434969-e33886168f5c?w=1600&q=85&fit=crop')"></div>
+  <!-- Group of colleagues smiling -->
+  <div class="bg-slide" style="background-image:url('https://images.unsplash.com/photo-1521737711867-e3b97375f902?w=1600&q=85&fit=crop')"></div>
+</div>
+<div id="bg-overlay" aria-hidden="true"></div>
+
+<!-- ══════ FRAME ══════ -->
+<div id="canvas">
+  <div id="mockup">
+
+    <!-- NAV -->
+    <nav id="navbar" role="navigation" aria-label="Main navigation">
+      <div class="nav-logo-wrap">
+        <div class="nav-logo-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/>
+            <polygon points="16.24,7.76 14.12,14.12 7.76,16.24 9.88,9.88" fill="#fff" stroke="none"/>
+          </svg>
+        </div>
+        <span class="nav-brand">Community<br/>Connect Group</span>
+      </div>
+
+      <ul class="nav-links" role="list">
+        <li><a href="laddingpage.html" class="active" id="nav-home">Home</a></li>
+        <li><a href="about.html"       id="nav-about">About</a></li>
+        <li><a href="services.html"    id="nav-services">Services</a></li>
+        <li><a href="contactus.html"   id="nav-contact">Contact Us</a></li>
+        <li><a href="faq.html"         id="nav-faq">FAQ</a></li>
+      </ul>
+
+      <!-- Login / Sign In CTA → directs to Member Portal -->
+      <a href="member.html" class="nav-auth-btn" id="nav-login-btn" title="Sign in to Member Portal">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>
+          <polyline points="10 17 15 12 10 7"/>
+          <line x1="15" y1="12" x2="3" y2="12"/>
+        </svg>
+        Login / Sign In
+      </a>
+    </nav>
+
+    <!-- CENTERED CONTENT -->
+    <div id="content-layer">
+      <div id="content-box">
+
+        <p class="lp-label">Group Detail:</p>
+        <p class="lp-desc">
+          Welcome to the Community Connect Group. We are a diverse and welcoming group
+          committed to promoting personal wellness, general community savings, and mutual
+          social support for all. All backgrounds and fitness levels are welcome.
+        </p>
+
+        <div class="lp-divider"></div>
+
+        <p class="motto-line">Motto:</p>
+        <p class="motto-script">Connect &amp; Grow Together</p>
+
+        <h1 class="activities-title">Our Latest Community Activities</h1>
+
+        <div class="quotes-row">
+          <div class="quote-box" id="quote-1">
+            "Believe you can and you're halfway there."
+            <em>– Theodore Roosevelt</em>
+          </div>
+          <div class="quote-box" id="quote-2">
+            "Alone we can do so little; together we can do so much."
+            <em>– Helen Keller</em>
+          </div>
+        </div>
+
+        <button class="cta-btn" id="cta-know-more" onclick="window.location.href='about.html'">Know More</button>
+
+      </div>
+    </div>
+
+    <!-- DOTS ONLY — no buttons, no counter -->
+    <div id="carousel-controls" role="group" aria-label="Slideshow indicators"></div>
+
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  const TOTAL      = 8;
+  const AUTO_DELAY = 9000;   // 9 seconds — slow, images clearly visible
+
+  const slides  = Array.from(document.querySelectorAll('.bg-slide'));
+  const dotsEl  = document.getElementById('carousel-controls');
+  let current   = 0;
+  let timer     = null;
+
+  /* Build dots */
+  slides.forEach((_, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'dot' + (i === 0 ? ' active' : '');
+    btn.setAttribute('role', 'tab');
+    btn.setAttribute('aria-label', `Slide ${i + 1}`);
+    btn.setAttribute('aria-selected', i === 0 ? 'true' : 'false');
+    btn.addEventListener('click', () => { goTo(i); resetTimer(); });
+    dotsEl.appendChild(btn);
+  });
+
+  const dots = Array.from(dotsEl.querySelectorAll('.dot'));
+
+  function goTo(idx) {
+    slides[current].classList.remove('active');
+    dots[current].classList.remove('active');
+    dots[current].setAttribute('aria-selected', 'false');
+
+    current = ((idx % TOTAL) + TOTAL) % TOTAL;
+
+    slides[current].classList.add('active');
+    dots[current].classList.add('active');
+    dots[current].setAttribute('aria-selected', 'true');
+  }
+
+  function resetTimer() {
+    clearInterval(timer);
+    timer = setInterval(() => goTo(current + 1), AUTO_DELAY);
+  }
+
+  /* Touch swipe */
+  let tx = 0;
+  document.getElementById('mockup').addEventListener('touchstart', e => { tx = e.touches[0].clientX; }, { passive: true });
+  document.getElementById('mockup').addEventListener('touchend',   e => {
+    const dx = e.changedTouches[0].clientX - tx;
+    if (Math.abs(dx) > 45) { goTo(dx < 0 ? current + 1 : current - 1); resetTimer(); }
+  }, { passive: true });
+
+  // Check if blur effect is disabled by admin
+  if (localStorage.getItem('disableBlurEffect') === 'true') {
+      slides.forEach(slide => slide.style.filter = 'none');
+  }
+
+  resetTimer();
+})();
+</script>
+</body>
+</html>

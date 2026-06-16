@@ -1,0 +1,756 @@
+/* ==========================================================================
+   DESIGN VARIABLES & SYSTEM RESET MATRIX
+   ========================================================================== */
+:root {
+    --bg-dark-core: #0f172a;
+    --bg-dark-panel: #1e293b;
+    --bg-dark-accent: #334155;
+    --text-main: #f8fafc;
+    --text-muted: #94a3b8;
+    --primary: #38bdf8;
+    --primary-hover: #0ea5e9;
+    --success: #4ade80;
+    --success-hover: #22c55e;
+    --warning: #fbbf24;
+    --danger: #f87171;
+    --purple: #c084fc;
+    --teal: #2dd4bf;
+    --sidebar-width: 280px;
+    --header-height: 70px;
+    --font-stack: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    background-color: var(--bg-dark-core);
+    color: var(--text-main);
+    font-family: var(--font-stack);
+    overflow-x: hidden;
+    min-height: 100vh;
+}
+
+hr {
+    border: 0;
+    height: 1px;
+    background: var(--bg-dark-accent);
+    margin: 1.5rem 0;
+}
+
+/* ==========================================================================
+   TOP LEVEL HEADER MANAGEMENT
+   ========================================================================== */
+.top-header {
+    background-color: var(--bg-dark-panel);
+    height: var(--header-height);
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 1.5rem;
+    border-bottom: 1px solid var(--bg-dark-accent);
+}
+
+.header-left {
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+}
+
+.hamburger-btn {
+    background: none;
+    border: none;
+    color: var(--text-main);
+    font-size: 1.5rem;
+    cursor: pointer;
+    padding: 0.5rem;
+    border-radius: 6px;
+    transition: background 0.2s;
+}
+
+.hamburger-btn:hover {
+    background-color: var(--bg-dark-accent);
+}
+
+.logo-area {
+    font-weight: 800;
+    font-size: 1.4rem;
+    letter-spacing: 1px;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.logo-area span span {
+    color: var(--primary);
+}
+
+.text-primary { color: var(--primary); }
+.text-orange { color: var(--warning); }
+.text-muted { color: var(--text-muted); }
+
+.user-profile-badge {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    background-color: var(--bg-dark-accent);
+    padding: 0.5rem 1rem;
+    border-radius: 50px;
+    font-weight: 500;
+}
+
+/* ==========================================================================
+   SIDEBAR COMPONENT AND GRID WRAPPER
+   ========================================================================== */
+.app-container {
+    display: flex;
+    padding-top: var(--header-height);
+    min-height: 100vh;
+}
+
+.sidebar {
+    background-color: var(--bg-dark-panel);
+    width: var(--sidebar-width);
+    position: fixed;
+    top: var(--header-height);
+    bottom: 0;
+    left: 0;
+    z-index: 999;
+    border-right: 1px solid var(--bg-dark-accent);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Mobile Closed Position default setting via JavaScript toggler */
+.sidebar.collapsed {
+    transform: translateX(-100%);
+}
+
+.nav-links {
+    list-style: none;
+    padding: 1.5rem 1rem;
+}
+
+.nav-links li {
+    margin-bottom: 0.5rem;
+}
+
+.nav-item {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    color: var(--text-muted);
+    text-decoration: none;
+    padding: 0.8rem 1rem;
+    border-radius: 8px;
+    font-weight: 500;
+    transition: all 0.2s;
+}
+
+.nav-item i {
+    width: 20px;
+    text-align: center;
+}
+
+.nav-item:hover, .nav-item.active {
+    color: var(--text-main);
+    background-color: var(--bg-dark-accent);
+}
+
+.nav-item.active {
+    border-left: 4px solid var(--primary);
+    background-color: rgba(56, 189, 248, 0.1);
+}
+
+.sidebar-footer {
+    padding: 1.5rem;
+    border-top: 1px solid var(--bg-dark-accent);
+    font-size: 0.9rem;
+}
+
+.sidebar-footer .call-link {
+    display: block;
+    color: var(--success);
+    font-weight: 700;
+    text-decoration: none;
+    margin: 0.3rem 0;
+    font-size: 1.1rem;
+}
+
+.sidebar-footer .handler {
+    color: var(--text-muted);
+    font-size: 0.8rem;
+}
+
+/* ==========================================================================
+   MAIN CONTENT AREA LAYOUT ENGINE
+   ========================================================================== */
+.main-content {
+    flex-grow: 1;
+    margin-left: var(--sidebar-width);
+    padding: 2rem;
+    transition: margin-left 0.3s ease;
+    width: calc(100% - var(--sidebar-width));
+}
+
+.main-content.expanded {
+    margin-left: 0;
+    width: 100%;
+}
+
+.content-section {
+    animation: contentFade 0.3s ease-out;
+}
+
+@keyframes contentFade {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* ==========================================================================
+   ALERTS AND NOTIFICATION STRIPS
+   ========================================================================== */
+.alert-banner {
+    display: flex;
+    gap: 1rem;
+    padding: 1.25rem;
+    border-radius: 10px;
+    margin-bottom: 2rem;
+    border-left: 5px solid transparent;
+}
+
+.alert-banner.warning {
+    background-color: rgba(251, 191, 36, 0.1);
+    border-color: var(--warning);
+    color: rgba(251, 191, 36, 0.9);
+}
+
+.banner-icon { font-size: 1.5rem; }
+.banner-body h4 { margin-bottom: 0.25rem; color: var(--text-main); }
+.banner-body p { font-size: 0.95rem; }
+
+/* ==========================================================================
+   METRICS TILES GRID SYSTEM
+   ========================================================================== */
+.metrics-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 1.5rem;
+    margin-bottom: 2rem;
+}
+
+.tile-card {
+    background-color: var(--bg-dark-panel);
+    border-radius: 12px;
+    padding: 1.5rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border: 1px solid var(--bg-dark-accent);
+}
+
+.tile-title {
+    display: block;
+    color: var(--text-muted);
+    font-size: 0.9rem;
+    font-weight: 600;
+    margin-bottom: 0.5rem;
+    text-transform: uppercase;
+}
+
+.tile-value { font-size: 1.75rem; font-weight: 700; }
+.tile-icon { font-size: 2.2rem; opacity: 0.3; }
+
+.summary-blue { border-left: 4px solid var(--primary); }
+.summary-green { border-left: 4px solid var(--success); }
+.summary-orange { border-left: 4px solid var(--warning); }
+.summary-purple { border-left: 4px solid var(--purple); }
+.summary-red { border-left: 4px solid var(--danger); }
+.summary-teal { border-left: 4px solid var(--teal); }
+
+/* ==========================================================================
+   LAYOUT MODULES: PANELS AND CARDS
+   ========================================================================== */
+.dashboard-double-column {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(450px, 1fr));
+    gap: 1.5rem;
+}
+
+.panel-card {
+    background-color: var(--bg-dark-panel);
+    border-radius: 12px;
+    padding: 1.5rem;
+    border: 1px solid var(--bg-dark-accent);
+    margin-bottom: 1.5rem;
+}
+
+.max-width-md { max-width: 650px; margin: 0 auto; }
+.subtitle { font-size: 0.85rem; margin-top: 0.25rem; }
+
+/* ==========================================================================
+   COMPONENTS: LIVE CHAT AND STREAMERS
+   ========================================================================== */
+.chat-outer-box {
+    display: flex;
+    flex-direction: column;
+    height: 350px;
+    background-color: var(--bg-dark-core);
+    border-radius: 8px;
+    border: 1px solid var(--bg-dark-accent);
+    overflow: hidden;
+    margin-top: 1rem;
+}
+
+.chat-history-window {
+    flex-grow: 1;
+    padding: 1rem;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.chat-bubble {
+    padding: 0.6rem 1rem;
+    border-radius: 12px;
+    max-width: 80%;
+    font-size: 0.95rem;
+    line-height: 1.4;
+}
+
+.chat-bubble.system {
+    align-self: center;
+    background-color: var(--bg-dark-accent);
+    color: var(--text-muted);
+    font-size: 0.8rem;
+    text-align: center;
+}
+
+.chat-bubble.outbound {
+    align-self: flex-end;
+    background-color: var(--primary);
+    color: var(--bg-dark-core);
+    font-weight: 500;
+}
+
+.chat-bubble.inbound {
+    align-self: flex-start;
+    background-color: var(--bg-dark-accent);
+    color: var(--text-main);
+}
+
+.chat-input-row {
+    display: flex;
+    background-color: var(--bg-dark-panel);
+    border-top: 1px solid var(--bg-dark-accent);
+    padding: 0.5rem;
+}
+
+.chat-input-row input {
+    flex-grow: 1;
+    background: none;
+    border: none;
+    color: var(--text-main);
+    padding: 0.75rem;
+    font-size: 0.95rem;
+}
+
+.chat-input-row input:focus { outline: none; }
+
+.notification-stream {
+    height: 350px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding-right: 0.5rem;
+}
+
+.notification-item {
+    background-color: var(--bg-dark-core);
+    padding: 1rem;
+    border-radius: 8px;
+    border-left: 3px solid var(--primary);
+    font-size: 0.9rem;
+}
+
+.notification-item.meeting { border-left-color: var(--purple); }
+.notification-item.loan { border-left-color: var(--success); }
+
+.notification-time {
+    display: block;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    margin-top: 0.4rem;
+}
+
+/* ==========================================================================
+   FORM CONTROLS AND FORMS STYLING
+   ========================================================================== */
+.auth-wrapper {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 2rem;
+    padding: 1rem 0;
+}
+
+.auth-card {
+    background-color: var(--bg-dark-panel);
+    padding: 2rem;
+    border-radius: 12px;
+    border: 1px solid var(--bg-dark-accent);
+}
+
+.auth-card h3 { margin-bottom: 1.5rem; text-align: center; }
+
+.form-group { margin-bottom: 1.25rem; }
+
+.form-group label {
+    display: block;
+    color: var(--text-muted);
+    margin-bottom: 0.5rem;
+    font-size: 0.9rem;
+    font-weight: 500;
+}
+
+input[type="text"],
+input[type="password"],
+input[type="email"],
+input[type="tel"],
+input[type="number"],
+select {
+    width: 100%;
+    background-color: var(--bg-dark-core);
+    border: 1px solid var(--bg-dark-accent);
+    color: var(--text-main);
+    padding: 0.75rem 1rem;
+    border-radius: 8px;
+    font-size: 1rem;
+    transition: border-color 0.2s;
+}
+
+input:focus, select:focus {
+    outline: none;
+    border-color: var(--primary);
+}
+
+/* UI/UX Toggles and Custom Controls */
+.radio-group-container {
+    display: flex;
+    gap: 1.5rem;
+    margin-top: 0.5rem;
+}
+
+.radio-label {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    cursor: pointer;
+    color: var(--text-main);
+}
+
+.toggle-switch-wrapper {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    cursor: pointer;
+}
+
+.toggle-switch-wrapper input { display: none; }
+
+.custom-toggle-slider {
+    width: 48px;
+    height: 24px;
+    background-color: var(--bg-dark-accent);
+    border-radius: 15px;
+    position: relative;
+    transition: background 0.2s;
+}
+
+.custom-toggle-slider::before {
+    content: '';
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    background-color: white;
+    border-radius: 50%;
+    top: 3px;
+    left: 3px;
+    transition: transform 0.2s;
+}
+
+.toggle-switch-wrapper input:checked + .custom-toggle-slider {
+    background-color: var(--success);
+}
+
+.toggle-switch-wrapper input:checked + .custom-toggle-slider::before {
+    transform: translateX(24px);
+}
+
+/* ==========================================================================
+   BUTTON ARCHITECTURE Matrix
+   ========================================================================== */
+.btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    font-weight: 600;
+    padding: 0.75rem 1.5rem;
+    border-radius: 8px;
+    border: none;
+    cursor: pointer;
+    transition: background-color 0.2s, transform 0.1s;
+    font-size: 0.95rem;
+}
+
+.btn:active { transform: scale(0.98); }
+
+.btn-block { width: 100%; }
+.btn-primary { background-color: var(--primary); color: var(--bg-dark-core); }
+.btn-primary:hover { background-color: var(--primary-hover); }
+
+.btn-success { background-color: var(--success); color: var(--bg-dark-core); }
+.btn-success:hover { background-color: var(--success-hover); }
+
+.btn-danger { background-color: var(--danger); color: white; }
+.btn-purple { background-color: var(--purple); color: var(--bg-dark-core); }
+
+.btn-large { padding: 1.2rem 2rem; font-size: 1.1rem; border-radius: 10px; }
+
+.btn-group-stacked {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    margin-top: 1rem;
+}
+
+.btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+    transform: none !important;
+}
+
+/* Assemblies Tile Selection Rules */
+.action-flex-row { display: flex; flex-wrap: wrap; gap: 2rem; }
+.control-box-unit { flex: 1; min-width: 280px; }
+
+.radio-tile-group { display: flex; flex-direction: column; gap: 1rem; margin-top: 1rem; }
+.status-radio-label { cursor: pointer; }
+.status-radio-label input { display: none; }
+
+.status-tile {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    background-color: var(--bg-dark-core);
+    padding: 1.2rem;
+    border-radius: 8px;
+    border: 1px solid var(--bg-dark-accent);
+    transition: border-color 0.2s;
+}
+
+.status-radio-label input:checked + .status-tile {
+    border-color: var(--primary);
+    background-color: rgba(56, 189, 248, 0.05);
+}
+
+/* ==========================================================================
+   DATA TABLES (REPORTS)
+   ========================================================================== */
+.table-responsive { overflow-x: auto; }
+
+.data-table-element {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 1rem;
+    text-align: left;
+    font-size: 0.95rem;
+}
+
+.data-table-element th {
+    background-color: var(--bg-dark-core);
+    padding: 1rem;
+    color: var(--text-muted);
+    font-weight: 600;
+    border-bottom: 2px solid var(--bg-dark-accent);
+}
+
+.data-table-element td {
+    padding: 1rem;
+    border-bottom: 1px solid var(--bg-dark-accent);
+}
+
+/* ==========================================================================
+   RESPONSIVE MEDIA QUERY BREAKPOINTS
+   ========================================================================== */
+@media (max-width: 992px) {
+    .sidebar { transform: translateX(-100%); }
+    .sidebar.active { transform: translateX(0); }
+    .main-content { margin-left: 0; width: 100%; }
+}
+
+@media (max-width: 600px) {
+    .dashboard-double-column { grid-template-columns: 1fr; }
+    .metrics-grid { grid-template-columns: 1fr; }
+    .top-header { padding: 0 1rem; }
+}
+
+/* ==========================================================================
+   AUTH BLUR GATE — Full-page protection overlay (member & home portals)
+   ========================================================================== */
+
+/* The frosted-glass shield covering all page content */
+#authBlurGate {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    /* multi-layer blur: deep colour base + glass tint */
+    background: rgba(10, 18, 40, 0.72);
+    backdrop-filter: blur(18px) saturate(1.6);
+    -webkit-backdrop-filter: blur(18px) saturate(1.6);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    /* entrance animation */
+    animation: gateAppear 0.35s ease-out;
+    transition: opacity 0.5s ease, backdrop-filter 0.5s ease;
+}
+
+/* Smooth fade-out triggered by JS class */
+#authBlurGate.gate-dissolving {
+    opacity: 0;
+    pointer-events: none;
+}
+
+@keyframes gateAppear {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+}
+
+/* The centred lock card sitting on top of the blur */
+.blur-gate-card {
+    background: rgba(30, 41, 59, 0.92);
+    border: 1px solid rgba(56, 189, 248, 0.22);
+    border-radius: 20px;
+    padding: 3rem 2.5rem;
+    text-align: center;
+    max-width: 420px;
+    width: 90%;
+    box-shadow:
+        0 0 0 1px rgba(56,189,248,0.08),
+        0 32px 80px rgba(0,0,0,0.70),
+        0 0 60px rgba(56,189,248,0.06);
+    animation: cardFloat 0.55s cubic-bezier(0.34,1.56,0.64,1);
+}
+
+@keyframes cardFloat {
+    from { transform: translateY(28px) scale(0.96); opacity: 0; }
+    to   { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+/* Pulsing lock icon */
+.blur-gate-icon {
+    font-size: 3.2rem;
+    color: var(--primary);
+    margin-bottom: 1.2rem;
+    display: block;
+    animation: lockPulse 2.5s ease-in-out infinite;
+}
+
+@keyframes lockPulse {
+    0%, 100% { text-shadow: 0 0 0 rgba(56,189,248,0); transform: scale(1); }
+    50%       { text-shadow: 0 0 28px rgba(56,189,248,0.70); transform: scale(1.08); }
+}
+
+.blur-gate-card h2 {
+    font-size: 1.3rem;
+    font-weight: 800;
+    color: var(--text-main);
+    margin-bottom: 0.6rem;
+    letter-spacing: 0.03em;
+}
+
+.blur-gate-card p {
+    font-size: 0.92rem;
+    color: var(--text-muted);
+    margin-bottom: 2rem;
+    line-height: 1.65;
+}
+
+/* Access Portal button inside the gate card */
+.blur-gate-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    background: linear-gradient(135deg, var(--primary) 0%, #0ea5e9 100%);
+    color: var(--bg-dark-core);
+    font-weight: 800;
+    font-size: 0.92rem;
+    letter-spacing: 0.06em;
+    padding: 0.85rem 2.2rem;
+    border-radius: 999px;
+    border: none;
+    cursor: pointer;
+    text-decoration: none;
+    box-shadow: 0 6px 24px rgba(56,189,248,0.40);
+    transition: transform 0.18s, box-shadow 0.22s, background 0.22s;
+    margin-bottom: 1rem;
+    width: 100%;
+    justify-content: center;
+}
+
+.blur-gate-btn:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 12px 36px rgba(56,189,248,0.55);
+}
+
+.blur-gate-btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    background: transparent;
+    color: var(--text-muted);
+    font-weight: 600;
+    font-size: 0.88rem;
+    padding: 0.75rem 1.5rem;
+    border-radius: 999px;
+    border: 1px solid var(--bg-dark-accent);
+    cursor: pointer;
+    text-decoration: none;
+    transition: color 0.2s, border-color 0.2s;
+    width: 100%;
+    justify-content: center;
+}
+
+.blur-gate-btn-secondary:hover {
+    color: var(--text-main);
+    border-color: var(--primary);
+}
+
+/* Security badge strip at bottom of gate card */
+.blur-gate-badge {
+    margin-top: 1.6rem;
+    padding-top: 1.2rem;
+    border-top: 1px solid var(--bg-dark-accent);
+    font-size: 0.76rem;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+}
+
+.blur-gate-badge i { color: var(--success); font-size: 0.8rem; }
+

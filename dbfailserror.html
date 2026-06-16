@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Database Service Interrupted</title>
+    
+      <link rel="stylesheet" href="style/invalidcredentials.css">
+    <script src="dbfailserror.js"></script>
+       
+</head>
+<body>
+
+    <div class="error-card">
+        <div class="icon-container">⚠️</div>
+        <h2>Database Connection Refused</h2>
+        <p>The system was unable to establish successful  connection with <strong>loanmanagement</strong> data repository.</p>
+        
+        <div class="instruction-box">
+            <strong>How to resolve this issue:</strong>
+            <ul>
+                <li>Open your local <strong>XAMPP Control Panel</strong>.</li>
+                <li>Find the <strong>MySQL</strong> component row.</li>
+                <li>Click the <strong>Start</strong> action button.</li>
+            </ul>
+        </div>
+        
+        <button class="btn-retry" onclick="retryLoginConnection()" ><a style="text-decoration: underline;color: rgb(31, 93, 164);">Click to refresh</a> >>> or >>> <a href="laddingpage.html"> EXIT</a></button>
+    </div>
+
+  
+      
+</body>
+</html>

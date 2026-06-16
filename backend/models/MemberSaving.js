@@ -1,0 +1,21 @@
+const { DataTypes } = require('sequelize');
+
+module.exports = (sequelize) =>
+  sequelize.define(
+    'MemberSaving',
+    {
+      id: {
+        type: DataTypes.INTEGER.UNSIGNED,
+        autoIncrement: true,
+        primaryKey: true
+      },
+      member_id: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false, index: true },
+      member_name: { type: DataTypes.STRING(150), allowNull: false },
+      amount: { type: DataTypes.DECIMAL(18, 2), allowNull: false },
+      created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW }
+    },
+    {
+      tableName: 'member_savings',
+      timestamps: false
+    }
+  );

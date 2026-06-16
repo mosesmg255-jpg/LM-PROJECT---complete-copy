@@ -1,0 +1,5 @@
+node_modules/
+.env
+.agent/
+.deep-copilot/
+backend/node_modules/

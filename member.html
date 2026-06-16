@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Member Portal | Loan & Money Hub</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="style/member.css">
+</head>
+
+<body>
+
+<!-- ══════════════════════════════════════════════════════════
+     AUTH BLUR GATE — Covers entire portal until verified login
+     JS in member.js evaluates session on DOMContentLoaded and
+     calls dissolveAuthGate() to remove it for approved members.
+══════════════════════════════════════════════════════════ -->
+<div id="authBlurGate" role="dialog" aria-modal="true" aria-label="Authentication required">
+    <div class="blur-gate-card">
+        <i class="fas fa-lock blur-gate-icon"></i>
+        <h2>Access Restricted</h2>
+        <p>
+            This portal is secured. Please sign in with your approved
+            membership credentials to access the dashboard and services.
+        </p>
+        <a href="#" class="blur-gate-btn" id="gateLoginBtn"
+           onclick="openAuthPortal(event,'authSection')">
+            <i class="fas fa-sign-in-alt"></i>&nbsp; Sign In to Portal
+        </a>
+        <a href="#" class="blur-gate-btn-secondary" id="gateRegisterBtn"
+           onclick="openAuthPortal(event,'authSection')">
+            <i class="fas fa-user-plus"></i>&nbsp; New Member? Register Here
+        </a>
+        <div class="blur-gate-badge">
+            <i class="fas fa-shield-alt"></i>
+            End-to-end encrypted &bull; Session token verified &bull; Admin-approved access only
+        </div>
+    </div>
+</div>
+
+
+    <header class="top-header">
+        <div class="header-left">
+            <button class="hamburger-btn" id="menuToggleBtn" title="Toggle Navigation Menu">
+                <i class="fas fa-bars"></i>
+            </button>
+            <div class="logo-area">
+                <i class="fas fa-wallet text-primary"></i>
+                <span>MONEY<span>HUB</span></span>
+            </div>
+        </div>
+        <div class="header-right">
+            <div class="user-profile-badge" id="userBadge" style="display: none;">
+                <i class="fas fa-user-circle"></i>
+                <span id="badgeUsername">Member</span>
+            </div>
+        </div>
+    </header>
+
+    <div class="app-container">
+
+        <nav class="sidebar" id="sidebarMenu">
+            <ul class="nav-links">
+                <li><a href="#" class="nav-item active" data-target="dashboardSection"><i class="fas fa-chart-pie"></i>
+                        Dashboard</a></li>
+                <li><a href="#" class="nav-item" data-target="authSection" id="navAuthLink"><i
+                            class="fas fa-sign-in-alt"></i> Access Portal</a></li>
+                <li><a href="#" class="nav-item" data-target="takeLoanSection"><i class="fas fa-hand-holding-usd"></i>
+                        Request Loan</a></li>
+                <li><a href="#" class="nav-item" data-target="payLoanSection"><i class="fas fa-receipt"></i>
+                        Repayments</a></li>
+                <li><a href="#" class="nav-item" data-target="meetingsSection"><i class="fas fa-users"></i>
+                        Assemblies</a></li>
+                <li><a href="#" class="nav-item" data-target="reportsSection"><i class="fas fa-file-invoice-dollar"></i>
+                        Live Ledger</a></li>
+                <li><a href="#" class="nav-item" data-target="settingsSection"><i class="fas fa-sliders-h"></i> System
+                        Settings</a></li>
+            </ul>
+            <div class="sidebar-footer">
+                <p><i class="fas fa-headset"></i> Official Desk:</p>
+                <a href="tel:0741943207" class="call-link"><i class="fas fa-phone-alt"></i> 0741943207</a>
+                <span class="handler">officialmugomoses</span>
+            </div>
+        </nav>
+
+        <main class="main-content">
+
+            <div class="alert-banner warning" id="approvalPendingBanner" style="display: none;">
+                <div class="banner-icon"><i class="fas fa-clock"></i></div>
+                <div class="banner-body">
+                    <h4>Account Pending Verification</h4>
+                    <p>Your access request has been securely transmitted to the Admin Portal (home.html). You will be
+                        granted system functionality once approved.</p>
+                </div>
+            </div>
+
+            <section id="authSection" class="content-section" style="display: none;">
+                <div class="auth-wrapper">
+                    <div class="auth-card">
+                        <h3><i class="fas fa-lock"></i> Account Authentication</h3>
+                        <form id="loginForm" onsubmit="handleMemberLogin(event)">
+                            <div class="form-group">
+                                <label for="loginIdentity">Username or Email Address</label>
+                                <input type="text" id="loginIdentity" name="username" autocomplete="username" required placeholder="Enter username/email">
+                            </div>
+                            <div class="form-group">
+                                <label for="loginPassword">Password</label>
+                                <input type="password" id="loginPassword" name="password" autocomplete="current-password" required placeholder="••••••••">
+                            </div>
+                            <button type="submit" class="btn btn-primary btn-block">Verify & Open Session</button>
+                            <div style="text-align: center; margin-top: 15px;">
+                                <button type="button" onclick="showRecoveryUI(event)" style="width: 100%; padding: 12px; margin-top: 10px; background: #ff9800; color: #fff; border: none; border-radius: 8px; font-weight: bold; font-size: 13px; cursor: pointer; box-shadow: 0 4px 15px rgba(255,152,0,0.3);"><i class="fas fa-shield-alt"></i> FORGOT PASSWORD / RECOVER ACCOUNT</button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <div class="auth-card">
+                        <h3><i class="fas fa-user-plus"></i> Join Membership</h3>
+                        <form id="registerForm" onsubmit="handleMemberRegister(event)">
+                            <div class="form-group">
+                                <label for="regName">Full Legal Name</label>
+                                <input type="text" id="regName" required placeholder="Name">
+                            </div>
+                            <div class="form-group">
+                                <label for="regEmail">Email Address</label>
+                                <input type="email" id="regEmail" required placeholder="name@example.com">
+                            </div>
+                            <div class="form-group">
+                                <label for="regPhone">Mobile Phone Number</label>
+                                <input type="tel" id="regPhone" required placeholder="07********">
+                            </div>
+                            <div class="form-group">
+                                <label for="regPassword">Security Password</label>
+                                <input type="password" id="regPassword" required placeholder="Create secure password">
+                            </div>
+                            <button type="submit" class="btn btn-success btn-block">Submit Membership File</button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- Password Recovery Modal (Hidden by default) -->
+                <div id="recoveryModal" class="auth-wrapper" style="display: none; margin-top: 20px;">
+                    <div class="auth-card" style="width: 100%; max-width: 450px; margin: 0 auto; border-top: 4px solid var(--orange);">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+                            <h3 style="margin: 0;"><i class="fas fa-shield-alt text-orange"></i> Secure Account Recovery</h3>
+                            <button onclick="hideRecoveryUI()" style="background: none; border: none; color: var(--text-light); cursor: pointer; font-size: 16px;"><i class="fas fa-times"></i></button>
+                        </div>
+                        
+                        <!-- Step 1: Request Password Reset -->
+                        <div id="recoveryStep1">
+                            <p style="font-size: 13px; color: var(--text-light); margin-bottom: 15px;">Enter your registered email address. We will generate a secure reset link to verify your identity.</p>
+                            <form onsubmit="requestPasswordReset(event)">
+                                <div class="form-group">
+                                    <label for="recoveryEmail">Registered Email Address</label>
+                                    <input type="email" id="recoveryEmail" required placeholder="Enter your account email">
+                                </div>
+                                <button type="submit" id="btnRequestReset" class="btn btn-primary btn-block" style="background: #0077ff; border-color: #0077ff; font-weight: bold; margin-top: 10px;">Send Password Reset Link</button>
+                            </form>
+                            
+                            <!-- Area to show simulated email link -->
+                            <div id="simulatedEmailBox" style="display: none; margin-top: 15px; padding: 10px; background: #fff3cd; border-left: 4px solid #ffc107; font-size: 12px; word-break: break-all;">
+                                <strong>Simulated Email:</strong><br>
+                                Click this link to reset your password: <br>
+                                <a href="#" id="simulatedEmailLink" style="font-weight: bold; color: var(--primary);"></a>
+                            </div>
+                        </div>
+
+                        <!-- Step 3: Password Reset (Visible if token present) -->
+                        <div id="recoveryStep3" style="display: none;">
+                            <div class="alert-banner" style="background: rgba(76,175,80,0.1); border-left: 4px solid var(--success); padding: 10px; margin-bottom: 15px;">
+                                <p style="margin: 0; font-size: 13px; color: var(--success);"><i class="fas fa-check-circle"></i> Token verified. Please enter your new password below.</p>
+                            </div>
+                            <form onsubmit="submitAIVerifiedRecovery(event)">
+                                <div class="form-group">
+                                    <label for="recoveryNewPassword">Create New Secure Password</label>
+                                    <input type="password" id="recoveryNewPassword" required placeholder="Enter new password">
+                                </div>
+                                <button type="submit" class="btn btn-success btn-block">Update Password</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section id="dashboardSection" class="content-section">
+                <div class="dashboard-header">
+                    <h2>Operational Dashboard</h2>
+                    <p>Real-time metrics, synchronized dynamic ledgers, and loan statuses.</p>
+                </div>
+
+                <div class="metrics-grid">
+                    <div class="tile-card summary-blue">
+                        <div class="tile-body">
+                            <span class="tile-title">Loans Taken</span>
+                            <h2 class="tile-value" id="tileLoansTaken">Ksh 0.00</h2>
+                        </div>
+                        <div class="tile-icon"><i class="fas fa-cloud-upload-alt"></i></div>
+                    </div>
+                    <div class="tile-card summary-green">
+                        <div class="tile-body">
+                            <span class="tile-title">Loans Repaid</span>
+                            <h2 class="tile-value" id="tileLoansPaid">Ksh 0.00</h2>
+                        </div>
+                        <div class="tile-icon"><i class="fas fa-cloud-download-alt"></i></div>
+                    </div>
+                    <div class="tile-card summary-orange">
+                        <div class="tile-body">
+                            <span class="tile-title">Active Outstandings</span>
+                            <h2 class="tile-value" id="tileActiveLoans">0</h2>
+                        </div>
+                        <div class="tile-icon"><i class="fas fa-exclamation-circle"></i></div>
+                    </div>
+                    <div class="tile-card summary-purple">
+                        <div class="tile-body">
+                            <span class="tile-title">Assemblies Attended</span>
+                            <h2 class="tile-value" id="tileMeetingsJoined">0</h2>
+                        </div>
+                        <div class="tile-icon"><i class="fas fa-handshake"></i></div>
+                    </div>
+                    <div class="tile-card summary-red">
+                        <div class="tile-body">
+                            <span class="tile-title">Groups Vacated</span>
+                            <h2 class="tile-value" id="tileGroupsLeft">0</h2>
+                        </div>
+                        <div class="tile-icon"><i class="fas fa-door-open"></i></div>
+                    </div>
+                    <div class="tile-card summary-teal">
+                        <div class="tile-body">
+                            <span class="tile-title">Registered Pool</span>
+                            <h2 class="tile-value" id="tileTotalMembers">0</h2>
+                        </div>
+                        <div class="tile-icon"><i class="fas fa-users-cog"></i></div>
+                    </div>
+                </div>
+
+                <div class="dashboard-double-column">
+                    <div class="panel-card">
+                        <h3><i class="fas fa-bell text-orange"></i> Live System Updates</h3>
+                        <p class="subtitle text-muted">Showing meeting updates and loan notifications exclusively.</p>
+                        <hr>
+                        <div class="notification-stream" id="memberNotificationFeed"></div>
+                    </div>
+
+                    <div class="panel-card">
+                        <h3><i class="fas fa-comments text-primary"></i> Internal Communications</h3>
+                        <div class="chat-outer-box">
+                            <div class="chat-history-window" id="chatWindow">
+                                <div class="chat-bubble system">Welcome to the encrypted room. All communications are
+                                    private.</div>
+                            </div>
+                            <form id="chatForm" onsubmit="dispatchChatMessage(event)" class="chat-input-row">
+                                <input type="text" id="chatMessageInput" placeholder="Type community message..."
+                                    required autocomplete="off">
+                                <button type="submit" class="btn btn-primary"><i
+                                        class="fas fa-paper-plane"></i></button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section id="takeLoanSection" class="content-section" style="display: none;">
+                <div class="panel-card max-width-md">
+                    <h3><i class="fas fa-hand-holding-usd text-primary"></i> Form: Capital Borrowing Application</h3>
+                    <hr>
+                    <form id="takeLoanForm" onsubmit="processLoanApplication(event)">
+                        <div class="form-group">
+                            <label>Principal Amount Required (Ksh)</label>
+                            <input type="number" id="loanAmount" min="500" required placeholder="e.g. 25000">
+                        </div>
+                        <div class="form-group">
+                            <label>Amortization Window (Months)</label>
+                            <input type="number" id="loanDuration" min="1" max="36" required placeholder="e.g. 12">
+                        </div>
+                        <div class="form-group">
+                            <label>Assigned Annual Interest Rate (%)</label>
+                            <input type="number" id="loanInterest" value="12" readonly>
+                        </div>
+                        <button type="submit" class="btn btn-primary ActionRestricted">File Loan Request</button>
+                    </form>
+                </div>
+            </section>
+
+            <section id="payLoanSection" class="content-section" style="display: none;">
+                <div class="panel-card max-width-md">
+                    <h3><i class="fas fa-receipt text-success"></i> Settlement Ledger Portal</h3>
+                    <hr>
+                    <form id="payLoanForm" onsubmit="processLoanSettlement(event)">
+                        <div class="form-group">
+                            <label>Select Target Outbound Loan File</label>
+                            <select id="payLoanSelect" required>
+                                <option value="">-- No active outstanding balances detected --</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Repayment Installment (Ksh)</label>
+                            <input type="number" id="payAmount" min="100" required placeholder="Specify payment value">
+                        </div>
+                        <div class="form-group">
+                            <label>Payment Channel</label>
+                            <div class="radio-group-container">
+                                <label class="radio-label"><input type="radio" name="payMethod" value="M-Pesa" checked>
+                                    Mobile Money (M-Pesa)</label>
+                                <label class="radio-label"><input type="radio" name="payMethod" value="Bank">
+                                    Institution Wire Transfer</label>
+                            </div>
+                        </div>
+                        <button type="submit" class="btn btn-success ActionRestricted">Process Remittance</button>
+                    </form>
+                </div>
+            </section>
+
+            <section id="meetingsSection" class="content-section" style="display: none;">
+                <div class="panel-card">
+                    <h3><i class="fas fa-handshake text-purple"></i> Synchronized Assemblies & Groups</h3>
+                    <hr>
+                    <div class="action-flex-row">
+                        <div class="control-box-unit">
+                            <h4>Interactive System Controls</h4>
+                            <div class="btn-group-stacked">
+                                <button type="button" class="btn btn-purple btn-large ActionRestricted"
+                                    onclick="triggerJoinMeeting()"><i class="fas fa-video"></i> Connect to Online
+                                    Assembly</button>
+                                <button type="button" class="btn btn-danger btn-large" id="btnLeaveGroup" disabled
+                                    onclick="triggerLeaveGroup()"><i class="fas fa-sign-out-alt"></i> Relinquish Group
+                                    Placement</button>
+                            </div>
+                        </div>
+                        <div class="control-box-unit">
+                            <h4>Session Trackers</h4>
+                            <div class="radio-tile-group">
+                                <label class="status-radio-label">
+                                    <input type="radio" name="participationStatus" value="Active" checked disabled
+                                        id="radioStatusActive">
+                                    <span class="status-tile"><i class="fas fa-check-circle text-success"></i> Connected
+                                        Structure</span>
+                                </label>
+                                <label class="status-radio-label">
+                                    <input type="radio" name="participationStatus" value="Inactive" checked
+                                        id="radioStatusInactive">
+                                    <span class="status-tile"><i class="fas fa-times-circle text-danger"></i>
+                                        Disconnected/Idle</span>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section id="reportsSection" class="content-section" style="display: none;">
+                <div class="panel-card">
+                    <h3><i class="fas fa-file-invoice-dollar text-teal"></i> Ledger Records & Personal Transcripts</h3>
+                    <hr>
+                    <div class="table-responsive">
+                        <table class="data-table-element">
+                            <thead>
+                                <tr>
+                                    <th>Transaction ID</th>
+                                    <th>Classification</th>
+                                    <th>Volume Matrix</th>
+                                    <th>Timestamp Record</th>
+                                    <th>Verification Status</th>
+                                </tr>
+                            </thead>
+                            <tbody id="memberReportTableBody">
+                                <tr>
+                                    <td colspan="5" style="text-align: center;" class="text-muted">No historical
+                                        transactions logged in current workspace session.</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <section id="settingsSection" class="content-section" style="display: none;">
+                <div class="panel-card max-width-md">
+                    <h3><i class="fas fa-sliders-h text-muted"></i> Workspace Parameters</h3>
+                    <hr>
+                    <div class="form-group">
+                        <label class="toggle-switch-wrapper">
+                            <input type="checkbox" id="settingSimulatedDelay" checked>
+                            <span class="custom-toggle-slider"></span>
+                            <span>Enforce Back-end Roundtrip Simulation Delays</span>
+                        </label>
+                    </div>
+                    <button class="btn btn-danger" onclick="executeSystemReset()"><i class="fas fa-trash-alt"></i> Flush
+                        Local Cache State</button>
+                </div>
+            </section>
+
+        </main>
+    <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
+    <script>
+        (function(){
+            emailjs.init({ publicKey: "TlH6osvAnSZ29aZ0W" });
+        })();
+    </script>
+    <script src="member.js"></script>
+</body>
+
+</html>

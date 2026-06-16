@@ -1,0 +1,79 @@
+ body {
+      margin: 0;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: linear-gradient(135deg, #2e7d32, #4fc3f7); /* dull green + sky blue */
+      height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .error-container {
+      display: flex;
+      background: rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(12px);
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 8px 25px rgba(0,0,0,0.4);
+      width: 700px;
+      max-width: 95%;
+    }
+
+    .left-panel {
+      flex: 1;
+      background: url('https://images.unsplash.com/photo-1504384308090-c894fdcc538d') center/cover no-repeat;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      color: #fff;
+      font-size: 1.2rem;
+      font-weight: bold;
+      text-shadow: 1px 3px 8px rgba(0,0,0,0.6);
+    }
+
+    .right-panel {
+      flex: 1;
+      padding: 30px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      color: #fff;
+      text-align: center;
+    }
+
+    h2 {
+      margin-bottom: 20px;
+      color: #ff4444;
+    }
+
+    p {
+      margin-bottom: 20px;
+      font-size: 1rem;
+      color: #ddd;
+    }
+
+    .btn {
+      padding: 12px;
+      border: none;
+      border-radius: 8px;
+      font-size: 1rem;
+      cursor: pointer;
+      margin-top: 10px;
+      width: 100%;
+      font-weight: 600;
+      transition: transform 0.2s, background 0.3s;
+    }
+
+    .btn-home {
+      background: linear-gradient(135deg, #00c853, #64dd17);
+      color: #fff;
+    }
+
+    .btn-back {
+      background: linear-gradient(135deg, #ff6a00, #ee0979);
+      color: #fff;
+    }
+
+    .btn:hover {
+      transform: scale(1.03);
+    }
