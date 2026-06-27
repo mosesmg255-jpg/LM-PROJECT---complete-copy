@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <script src="utils/security.js"></script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Community Connect Group – Unite. Grow. Thrive.</title>
@@ -502,9 +503,15 @@
     if (Math.abs(dx) > 45) { goTo(dx < 0 ? current + 1 : current - 1); resetTimer(); }
   }, { passive: true });
 
-  // Check if blur effect is disabled by admin
+  // Check if blur effect is disabled locally
   if (localStorage.getItem('disableBlurEffect') === 'true') {
       slides.forEach(slide => slide.style.filter = 'none');
+  } else {
+      fetch('/api/settings/blur').then(res => res.json()).then(data => {
+          if (data.blurEnabled === false) {
+              slides.forEach(slide => slide.style.filter = 'none');
+          }
+      }).catch(err => console.error(err));
   }
 
   resetTimer();

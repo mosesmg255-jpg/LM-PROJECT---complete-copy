@@ -1,5 +1,6 @@
 const express = require('express');
-const { Repayment, Loan, sequelize } = require('../models');
+const bcrypt = require('bcryptjs');
+const { Repayment, Loan, Member, sequelize } = require('../models');
 
 const router = express.Router();
 
@@ -9,8 +10,15 @@ function fail(res, code, message) { return res.status(code).json({ status: 'fail
 // POST /api/repayments/create
 router.post('/create', async (req, res) => {
   try {
-    const { loan_id, member_id, amount, payment_method } = req.body || {};
-    if (!loan_id || !member_id || !amount) return fail(res, 400, 'Missing repayment fields');
+    const { loan_id, member_id, amount, payment_method, pin } = req.body || {};
+    if (!loan_id || !member_id || !amount || !pin) return fail(res, 400, 'Missing repayment fields or security PIN');
+
+    // Verify PIN
+    const member = await Member.findByPk(member_id);
+    if (!member || !member.transaction_pin) return fail(res, 401, 'Invalid member or missing security PIN');
+    
+    const isMatch = await bcrypt.compare(String(pin), member.transaction_pin);
+    if (!isMatch) return fail(res, 403, 'Incorrect Security PIN');
 
     const loan = await Loan.findByPk(Number(loan_id));
     if (!loan) return fail(res, 404, 'Loan not found');

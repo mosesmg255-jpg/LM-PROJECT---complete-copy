@@ -166,6 +166,30 @@ async function run() {
     } catch (err) {
       console.log('savingsAmount column check: already exists or skipped.');
     }
+    try {
+      await sequelize.query('ALTER TABLE approved_members ADD COLUMN admin_id VARCHAR(50) DEFAULT NULL;');
+      console.log('Added admin_id column to approved_members.');
+    } catch (err) {
+      console.log('admin_id column check: already exists or skipped.');
+    }
+    try {
+      await sequelize.query('ALTER TABLE approved_members ADD COLUMN admin_phone VARCHAR(50) DEFAULT NULL;');
+      console.log('Added admin_phone column to approved_members.');
+    } catch (err) {
+      console.log('admin_phone column check: already exists or skipped.');
+    }
+    try {
+      await sequelize.query('ALTER TABLE approved_members ADD COLUMN admin_email VARCHAR(150) DEFAULT NULL;');
+      console.log('Added admin_email column to approved_members.');
+    } catch (err) {
+      console.log('admin_email column check: already exists or skipped.');
+    }
+    try {
+      await sequelize.query('ALTER TABLE approved_members ADD COLUMN admin_name VARCHAR(100) DEFAULT NULL;');
+      console.log('Added admin_name column to approved_members.');
+    } catch (err) {
+      console.log('admin_name column check: already exists or skipped.');
+    }
 
     await sequelize.query('SET FOREIGN_KEY_CHECKS = 1;');
     console.log('Re-enabled foreign key checks.');

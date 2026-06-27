@@ -13,6 +13,12 @@ router.use('/loans', require('./loans_mysql'));
 // Repayments
 router.use('/repayments', require('./repayments_mysql'));
 
+// Contributions & Dues
+router.use('/contributions', require('./contributions_mysql'));
+
+// Expenses
+router.use('/expenses', require('./expenses_mysql'));
+
 // System Logs (Section 4)
 router.use('/logs', require('./system_logs_mysql'));
 
@@ -27,5 +33,8 @@ router.use('/corporate', require('./corporate_mysql'));
 
 // Main Safeguard (Treasurer Financial Oversight)
 router.use('/safeguard', require('./safeguard_mysql'));
+
+// App Settings (blur gate, etc.)
+router.use('/settings', require('./settings_mysql'));
 
 module.exports = router;

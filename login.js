@@ -59,9 +59,16 @@ document.addEventListener("DOMContentLoaded", () => {
 
 function showRecoveryUI(e) {
     if(e) e.preventDefault();
-    document.getElementById('recoveryModal').style.display = 'block';
-    document.getElementById('recoveryStep1').style.display = 'block';
-    document.getElementById('recoveryStep3').style.display = 'none';
+    const modal = document.getElementById('recoveryModal');
+    if (modal.style.display === 'block') {
+        // Already open — close it
+        hideRecoveryUI();
+    } else {
+        // Open and reset to step 1
+        modal.style.display = 'block';
+        document.getElementById('recoveryStep1').style.display = 'block';
+        document.getElementById('recoveryStep3').style.display = 'none';
+    }
 }
 
 function hideRecoveryUI() {
@@ -98,21 +105,13 @@ function requestPasswordReset(e) {
                 message: resetLink,
                 token: token
             }).then(() => {
-                alert("Secure reset link sent to your email!");
-                document.getElementById('simulatedEmailBox').style.display = 'block';
-                document.getElementById('simulatedEmailBox').innerHTML = '<strong>Email Dispatched successfully!</strong> Please check your inbox and spam folders.';
+                alert("Secure reset link sent to your email! Please check your inbox and spam folders.");
+                document.getElementById('btnRequestReset').innerText = "Link Sent";
             }).catch(err => {
                 console.error("EmailJS Error:", err);
-                // Fallback local simulation if EmailJS fails or hits limits
-                document.getElementById('simulatedEmailBox').style.display = 'block';
-                document.getElementById('simulatedEmailLink').innerText = "Simulated Click to Reset";
-                document.getElementById('simulatedEmailLink').onclick = (evt) => {
-                    evt.preventDefault();
-                    activeRecoveryToken = token;
-                    document.getElementById('recoveryStep1').style.display = 'none';
-                    document.getElementById('recoveryStep3').style.display = 'block';
-                };
-                alert("Email dispatch failed. A simulated link has been provided below.");
+                alert("Failed to send reset email. Please try again or contact admin.");
+                document.getElementById('btnRequestReset').innerText = "Generate Reset Link";
+                document.getElementById('btnRequestReset').disabled = false;
             });
         } else {
             alert("Error: " + data.message);

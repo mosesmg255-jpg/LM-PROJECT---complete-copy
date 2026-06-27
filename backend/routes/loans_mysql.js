@@ -1,5 +1,6 @@
 const express = require('express');
-const { Loan, sequelize } = require('../models');
+const bcrypt = require('bcryptjs');
+const { Loan, Member, sequelize } = require('../models');
 
 const router = express.Router();
 
@@ -22,8 +23,15 @@ function loanDTO(l) {
 // POST /api/loans/create
 router.post('/create', async (req, res) => {
   try {
-    const { member_id, amount, duration, interest_rate, borrower_name } = req.body || {};
-    if (!member_id || !amount) return fail(res, 400, 'Missing loan fields');
+    const { member_id, amount, duration, interest_rate, borrower_name, pin } = req.body || {};
+    if (!member_id || !amount || !pin) return fail(res, 400, 'Missing loan fields or security PIN');
+
+    // Verify PIN
+    const member = await Member.findByPk(member_id);
+    if (!member || !member.transaction_pin) return fail(res, 401, 'Invalid member or missing security PIN');
+    
+    const isMatch = await bcrypt.compare(String(pin), member.transaction_pin);
+    if (!isMatch) return fail(res, 403, 'Incorrect Security PIN');
 
     const loan = await Loan.create({
       borrower_id: Number(member_id),

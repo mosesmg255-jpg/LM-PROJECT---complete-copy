@@ -2,6 +2,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const { Member, sequelize } = require('../models');
+const logger = require('../logger');
 
 const router = express.Router();
 
@@ -70,30 +71,65 @@ function toPlainDeniedDTO(row) {
  * ) ENGINE=InnoDB;
  */
 
-// POST /api/members/create
-// { full_name, email, phone, password }
-router.post('/create', async (req, res) => {
+// Ensure transaction_pin column exists
+(async () => {
   try {
-    const { full_name, email, phone, password } = req.body || {};
+    await sequelize.query(`ALTER TABLE members ADD COLUMN transaction_pin VARCHAR(255) NULL`);
+  } catch(e) {
+    // Ignore if column already exists
+  }
+})();
 
-    if (!full_name || !email || !password) return fail(res, 400, 'Missing required fields');
+// POST /api/members/create
+// { full_name, email, phone, password, pin }
+router.post('/create', async (req, res) => {
+  const start = process.hrtime();
+  try {
+    const { full_name, email, phone, password, pin } = req.body || {};
+    const session = req.headers['x-session-id'] || req.headers['x-sessionid'] || (req.headers.authorization ? 'tok:'+String(req.headers.authorization).slice(0,12) : '');
+    const ipRaw = req.ip || req.connection && req.connection.remoteAddress || req.socket && req.socket.remoteAddress || '';
+    const enc_ip = logger.hashIP(ipRaw);
 
-    const existing = await Member.findOne({ where: { email: String(email).toLowerCase().trim() } });
-    if (existing) return fail(res, 409, 'Member already exists');
+    if (!full_name || !email || !password || !pin) {
+      const diff = process.hrtime(start); const ms = (diff[0] * 1e3 + diff[1] / 1e6).toFixed(2);
+      logger.log('members.create.fail', { reason: 'missing_fields', duration_ms: ms, session, route: req.originalUrl, enc_ip });
+      return fail(res, 400, 'Missing required fields including security PIN');
+    }
+
+    const normalizedEmail = String(email).toLowerCase().trim();
+    const existingPending = await Member.findOne({ where: { email: normalizedEmail } });
+    const existingApproved = await sequelize.query(
+      `SELECT id FROM approved_members WHERE email = :email LIMIT 1`,
+      { type: sequelize.QueryTypes.SELECT, replacements: { email: normalizedEmail } }
+    );
+
+    if (existingPending || (existingApproved && existingApproved.length > 0)) {
+      const diff = process.hrtime(start); const ms = (diff[0] * 1e3 + diff[1] / 1e6).toFixed(2);
+      logger.log('members.create.fail', { reason: 'exists', email: normalizedEmail, duration_ms: ms, session, route: req.originalUrl, enc_ip });
+      return fail(res, 409, 'Member with that email already exists');
+    }
 
     const password_hash = await bcrypt.hash(String(password), 10);
+    const pin_hash = await bcrypt.hash(String(pin), 10);
 
     const member = await Member.create({
       full_name,
       email: String(email).toLowerCase().trim(),
       phone: phone ? String(phone) : '',
       password_hash,
+      transaction_pin: pin_hash,
       status: 'pending',
       approved: false
     });
 
+    const diff = process.hrtime(start);
+    const ms = (diff[0] * 1e3 + diff[1] / 1e6).toFixed(2);
+    logger.log('members.create.success', { full_name, email, duration_ms: ms, session, route: req.originalUrl, enc_ip });
+
     return ok(res, toMemberDTO(member));
   } catch (e) {
+    const diff = process.hrtime(start); const ms = (diff[0] * 1e3 + diff[1] / 1e6).toFixed(2);
+    logger.log('members.create.error', { error: String(e.message || e), duration_ms: ms, session, route: req.originalUrl, enc_ip });
     return fail(res, 500, 'System error creating member');
   }
 });
@@ -101,49 +137,80 @@ router.post('/create', async (req, res) => {
 // POST /api/members/login
 // { identifier, password }
 router.post('/login', async (req, res) => {
+  const start = process.hrtime();
   try {
     const { identifier, password } = req.body || {};
-    if (!identifier || !password) return fail(res, 400, 'Missing credentials');
+    const session = req.headers['x-session-id'] || req.headers['x-sessionid'] || (req.headers.authorization ? 'tok:'+String(req.headers.authorization).slice(0,12) : '');
+    const ipRaw = req.ip || req.connection && req.connection.remoteAddress || req.socket && req.socket.remoteAddress || '';
+    const enc_ip = logger.hashIP(ipRaw);
+
+    if (!identifier || !password) {
+      const diff = process.hrtime(start); const ms = (diff[0] * 1e3 + diff[1] / 1e6).toFixed(2);
+      logger.log('members.login.fail', { reason: 'missing_credentials', duration_ms: ms, session, route: req.originalUrl, enc_ip });
+      return fail(res, 400, 'Missing credentials');
+    }
 
     const key = String(identifier).trim();
-    const email = key.includes('@') ? key.toLowerCase() : null;
+    const isEmail = key.includes('@');
+    const normalizedEmail = isEmail ? key.toLowerCase() : null;
 
-    // Check approved_members first
-    const approvedRows = await sequelize.query(
-      `SELECT id, full_name, email, phone, password AS password_hash
-       FROM approved_members
-       WHERE email = :email OR id = :numKey OR full_name = :key
-       LIMIT 1`,
-      { type: sequelize.QueryTypes.SELECT, replacements: { email: email || '', numKey: Number(key) || 0, key: key } }
-    );
-
+    // Search by email or full name only, not by numeric id.
     let foundMember = null;
     let isApprovedTable = false;
 
-    if (approvedRows && approvedRows.length > 0) {
-      foundMember = approvedRows[0];
-      isApprovedTable = true;
-    } else {
-      // Check pending/denied queue
-      let pendingMember = null;
-      if (email) {
-          pendingMember = await Member.findOne({ where: { email } });
-      } else {
-          pendingMember = await Member.findByPk(Number(key));
-          if (!pendingMember) {
-              pendingMember = await Member.findOne({ where: { full_name: key } });
-          }
+    if (normalizedEmail) {
+      const approvedRows = await sequelize.query(
+        `SELECT id, full_name, email, phone, password AS password_hash
+         FROM approved_members
+         WHERE email = :email
+         LIMIT 1`,
+        { type: sequelize.QueryTypes.SELECT, replacements: { email: normalizedEmail } }
+      );
+      if (approvedRows && approvedRows.length > 0) {
+        foundMember = approvedRows[0];
+        isApprovedTable = true;
       }
-      
+    } else {
+      const approvedRowsByName = await sequelize.query(
+        `SELECT id, full_name, email, phone, password AS password_hash
+         FROM approved_members
+         WHERE full_name = :key
+         LIMIT 1`,
+        { type: sequelize.QueryTypes.SELECT, replacements: { key: key } }
+      );
+      if (approvedRowsByName && approvedRowsByName.length > 0) {
+        foundMember = approvedRowsByName[0];
+        isApprovedTable = true;
+      }
+    }
+
+    if (!foundMember) {
+      let pendingMember = null;
+      if (normalizedEmail) {
+        pendingMember = await Member.findOne({ where: { email: normalizedEmail } });
+      } else {
+        pendingMember = await Member.findOne({ where: { full_name: key } });
+      }
       if (pendingMember) {
         foundMember = pendingMember.toJSON();
       }
     }
 
-    if (!foundMember) return fail(res, 401, 'Invalid email/username or password');
+    if (!foundMember) {
+      const diff = process.hrtime(start); const ms = (diff[0] * 1e3 + diff[1] / 1e6).toFixed(2);
+      logger.log('members.login.fail', { reason: 'not_found', identifier, duration_ms: ms, session, route: req.originalUrl, enc_ip });
+      return fail(res, 401, 'Invalid email/username or password');
+    }
 
     const okPass = await bcrypt.compare(String(password), foundMember.password_hash);
-    if (!okPass) return fail(res, 401, 'Invalid email/username or password');
+    if (!okPass) {
+      const diff = process.hrtime(start); const ms = (diff[0] * 1e3 + diff[1] / 1e6).toFixed(2);
+      logger.log('members.login.fail', { reason: 'bad_password', identifier, duration_ms: ms, session, route: req.originalUrl, enc_ip });
+      return fail(res, 401, 'Invalid email/username or password');
+    }
+
+    const diff = process.hrtime(start); const ms = (diff[0] * 1e3 + diff[1] / 1e6).toFixed(2);
+    logger.log('members.login.success', { identifier, duration_ms: ms, session, route: req.originalUrl, enc_ip });
 
     if (isApprovedTable) {
       return ok(res, toPlainApprovedDTO(foundMember));
@@ -155,6 +222,8 @@ router.post('/login', async (req, res) => {
       });
     }
   } catch (e) {
+    const diff = process.hrtime(start); const ms = (diff[0] * 1e3 + diff[1] / 1e6).toFixed(2);
+    logger.log('members.login.error', { error: String(e.message || e), duration_ms: ms, ip: req.ip || req.connection.remoteAddress });
     return fail(res, 500, 'System error during login');
   }
 });
@@ -272,24 +341,53 @@ router.post('/process-approval', async (req, res) => {
     }
 
     if (String(action) === 'approve') {
-      await sequelize.query(
-        `INSERT INTO approved_members (full_name, email, phone, password, verified_at)
-         VALUES (:full_name, :email, :phone, :password_hash, NOW())`,
-        {
-          type: sequelize.QueryTypes.INSERT,
-          replacements: {
-            full_name: pendingMember.full_name,
-            email: pendingMember.email,
-            phone: pendingMember.phone,
-            password_hash: pendingMember.password_hash
-          }
-        }
-      );
+      // Get current admin info from session or use default
+      const adminInfo = req.session?.user || { id: 'system', phone: '', email: '', name: 'System Admin' };
+      
+      const storedPassword = pendingMember.password_hash || pendingMember.password || '';
 
-      await sequelize.query(
-        `DELETE FROM members WHERE id = :id`,
-        { type: sequelize.QueryTypes.DELETE, replacements: { id: pendingMember.id } }
-      );
+      // Try to insert with admin columns; if they don't exist, insert without them
+      try {
+        await sequelize.query(
+          `INSERT INTO approved_members (full_name, email, phone, password, admin_id, admin_phone, admin_email, admin_name)
+           VALUES (:full_name, :email, :phone, :password, :admin_id, :admin_phone, :admin_email, :admin_name)`,
+          {
+            type: sequelize.QueryTypes.INSERT,
+            replacements: {
+              full_name: pendingMember.full_name,
+              email: pendingMember.email,
+              phone: pendingMember.phone,
+              password: storedPassword,
+              admin_id: adminInfo.id || 'system',
+              admin_phone: adminInfo.phone || '',
+              admin_email: adminInfo.email || '',
+              admin_name: adminInfo.name || 'System Admin'
+            }
+          }
+        );
+      } catch (e) {
+        if (String(e.message).includes('Unknown column') || String(e.message).includes('ER_BAD_FIELD_ERROR')) {
+          await sequelize.query(
+            `INSERT INTO approved_members (full_name, email, phone, password)
+             VALUES (:full_name, :email, :phone, :password)`,
+            {
+              type: sequelize.QueryTypes.INSERT,
+              replacements: {
+                full_name: pendingMember.full_name,
+                email: pendingMember.email,
+                phone: pendingMember.phone,
+                password: storedPassword
+              }
+            }
+          );
+        } else {
+          throw e;
+        }
+      }
+
+      pendingMember.status = 'approved';
+      pendingMember.approved = true;
+      await pendingMember.save();
 
       return ok(res, { processed: 'approve', member: toMemberDTO(pendingMember) });
     }
@@ -315,6 +413,42 @@ router.post('/process-approval', async (req, res) => {
   } catch (e) {
     console.error('Approval Error:', e);
     return fail(res, 500, 'System error processing approval decision');
+  }
+});
+
+/**
+ * GET /api/members/approver-contact
+ * Fetch the admin's contact info who approved the member
+ * Query: ?email=member@example.com
+ */
+router.get('/approver-contact', async (req, res) => {
+  try {
+    const { email } = req.query || {};
+    let approved = [];
+
+    if (email) {
+      approved = await sequelize.query(
+        `SELECT admin_id, admin_phone, admin_email, admin_name FROM approved_members WHERE email = :email LIMIT 1`,
+        {
+          type: sequelize.QueryTypes.SELECT,
+          replacements: { email: String(email).toLowerCase().trim() }
+        }
+      );
+    }
+
+    if (!approved || approved.length === 0) {
+      return ok(res, {
+        admin_id: 'system',
+        admin_phone: '',
+        admin_email: '',
+        admin_name: 'System Admin'
+      });
+    }
+
+    return ok(res, approved[0]);
+  } catch (e) {
+    console.error('Approver Contact Error:', e);
+    return fail(res, 500, 'System error fetching approver contact');
   }
 });
 

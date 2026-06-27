@@ -53,6 +53,10 @@ CREATE TABLE IF NOT EXISTS `approved_members` (
   `password` VARCHAR(255) NOT NULL,
   `loanAmount` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
   `savingsAmount` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+  `admin_id` VARCHAR(50) DEFAULT NULL,
+  `admin_phone` VARCHAR(50) DEFAULT NULL,
+  `admin_email` VARCHAR(150) DEFAULT NULL,
+  `admin_name` VARCHAR(100) DEFAULT NULL,
   `verified_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_approved_email` (`email`)

@@ -2,6 +2,7 @@
 <html lang="en">
 
 <head>
+  <script src="utils/security.js"></script>
   <meta charset="UTF-8">
   <title>Eldoret Chama Table-Banking Portal</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -10,13 +11,24 @@
   <link rel="stylesheet" href="style/home.css">
   <link rel="stylesheet" href="style/designTokens.css">
   <script src="home-listeners.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 
 <body>
 
   <div class="top-header" style="display: flex; justify-content: space-between; align-items: center; padding-right: 20px;">
     <h1>TREASURER LOAN & MONEY MANAGEMENT SYSTEM</h1>
-    <button class="action-btn" style="background:#f44336; font-size: 12px; padding: 8px 16px; margin: 0;" onclick="promptDisableBlur()">Disable Blur Gate</button>
+    <div style="display: flex; align-items: center;">
+      <div style="position:relative; margin-right: 25px; cursor: pointer;">
+        <i class="fas fa-bell text-warning" style="font-size: 1.5rem;" onclick="const d = document.getElementById('adminAlertDropdown'); d.style.display = d.style.display === 'none' ? 'block' : 'none';"></i>
+        <span id="adminAlertBadge" style="position:absolute; top:-5px; right:-10px; background:#f44336; color:white; border-radius:50%; padding:2px 6px; font-size:10px; font-weight:bold; display:none;">0</span>
+        <div id="adminAlertDropdown" style="display:none; position:absolute; top:35px; right:-10px; background:var(--bg-dark-panel); border:1px solid rgba(0,224,255,0.3); padding:10px; border-radius:8px; width:280px; z-index:100; box-shadow:0 10px 30px rgba(0,0,0,0.8);">
+          <h4 style="margin: 0 0 10px 0; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 5px;">Recent Alerts</h4>
+          <div id="adminAlertList" style="max-height: 200px; overflow-y: auto; font-size: 12px; color: #ccc;">No new alerts.</div>
+        </div>
+      </div>
+      <button class="action-btn" style="background:#f44336; font-size: 12px; padding: 8px 16px; margin: 0;" onclick="promptDisableBlur()">Block Screen Blur</button>
+    </div>
   </div>
 
   <div class="sidebar-nav">
@@ -38,31 +50,45 @@
          SECTION 1: MEMBERS MANAGEMENT
     ══════════════════════════════════════════════════════ -->
     <div id="members" class="section">
+      <!-- Admin Analytics Chart -->
+      <canvas id="adminAnalyticsChart" style="max-height: 250px; margin-bottom: 30px; background: rgba(0,0,0,0.2); border-radius: 12px; padding: 15px; border: 1px solid rgba(0,224,255,0.1);"></canvas>
+      
       <h2>Member Registration Pool</h2>
       <input type="text" id="memberName" placeholder="Full Name">
       <input type="email" id="memberEmail" placeholder="Email Address">
       <input type="text" id="memberPhone" placeholder="Phone Number">
+      <input type="password" id="memberPassword" placeholder="Password">
       <button class="action-btn" onclick="registerMember()">Register New Member</button>
 
       <div class="dashboard-grid-row">
         <div>
           <div class="approval-panel"
             style="margin-top:20px; padding:16px; background: rgba(0,224,255,0.08); border-radius:12px; border:1px solid rgba(0,224,255,0.15);">
-            <h3>Approval Queue (New Signups &amp; Account Verification)</h3>
+            <h3 style="display:flex; justify-content:space-between; align-items:center; gap:8px;">Approval Queue (New Signups &amp; Account Verification)
+              <span style="margin-left:auto; display:flex; gap:8px; align-items:center;">
+                <button class="action-btn" style="background:#0077ff; font-size:11px; padding:6px 10px;" onclick="loadVerificationDashboard()">🔄 Refresh Pools</button>
+                <button class="action-btn" style="background:#009688; font-size:11px; padding:6px 10px;" onclick="exportPoolToCSV('pendingApprovalsTable','pending')">⬇️ Export</button>
+              </span>
+            </h3>
             <div id="pendingApprovals" style="margin-bottom: 15px;">
-              <h4 style="margin-top:0; color:#00e0ff;">Pending Verification Queue</h4>
+              <div style="display: flex; justify-content: space-between; align-items: center;">
+                <h4 style="margin-top:0; color:#00e0ff;">Pending Verification Queue</h4>
+                <button class="action-btn" style="background: #4caf50; font-size: 11px; padding: 5px 10px; margin: 0;" onclick="bulkApproveMembers()">Bulk Approve Selected</button>
+              </div>
               <table id="pendingApprovalsTable" style="width:100%; border-collapse:collapse; margin-top:10px;">
                 <thead>
                   <tr>
-                    <th style="width:10%;">ID</th>
-                    <th style="width:35%;">Member</th>
-                    <th style="width:35%;">Contact</th>
-                    <th style="width:20%;">Decision</th>
+                    <th style="width:5%;"><input type="checkbox" id="selectAllPending" onclick="const boxes = document.querySelectorAll('.pending-checkbox'); boxes.forEach(b => b.checked = this.checked);"></th>
+                    <th style="width:8%">ID</th>
+                    <th style="width:30%">Member</th>
+                    <th style="width:30%">Contact</th>
+                    <th style="width:12%">Status</th>
+                    <th style="width:15%">Decision</th>
                   </tr>
                 </thead>
                 <tbody id="pendingApprovalsTableBody">
                   <tr>
-                    <td colspan="4" style="opacity:0.6; font-style:italic; padding:10px;">Loading pending members...
+                    <td colspan="5" style="opacity:0.6; font-style:italic; padding:10px;">Loading pending members...
                     </td>
                   </tr>
                 </tbody>
@@ -74,7 +100,12 @@
         <div>
           <div class="approval-panel"
             style="margin-top:20px; padding:16px; background: rgba(244,67,54,0.08); border-radius:12px; border:1px solid rgba(244,67,54,0.18);">
-            <h3 style="color:#f44336; margin-top:0;">Denied / Flagged Accounts Pool</h3>
+            <h3 style="color:#f44336; margin-top:0; display:flex; justify-content:space-between; align-items:center;">
+              <span>Denied / Flagged Accounts Pool</span>
+              <span style="display:flex; gap:8px;">
+                <button class="action-btn" style="background:#009688; font-size:11px; padding:6px 10px;" onclick="exportPoolToCSV('deniedMembersTable','denied')">⬇️ Export</button>
+              </span>
+            </h3>
             <table id="deniedMembersTable" style="width:100%; border-collapse:collapse; margin-top:10px;">
               <thead>
                 <tr>
@@ -94,18 +125,25 @@
         </div>
       </div>
 
-      <h3 style="margin-top:24px;">Approved Members Pool (Verified Access)</h3>
+      <h3 style="margin-top:24px; display:flex; justify-content:space-between; align-items:center;">
+        <span>Approved Members Pool (Verified Access)</span>
+        <span style="display:flex; gap:8px;">
+          <button class="action-btn" style="background:#009688; font-size:11px; padding:6px 10px;" onclick="exportPoolToCSV('approvedMembersTable','approved')">⬇️ Export</button>
+        </span>
+      </h3>
       <table id="approvedMembersTable" style="width:100%; border-collapse:collapse; margin-top:10px;">
         <thead>
           <tr>
-            <th style="width:10%;">ID</th>
-            <th style="width:45%;">Member</th>
-            <th style="width:45%;">Contact</th>
+            <th style="width:8%">ID</th>
+            <th style="width:37%">Member</th>
+            <th style="width:30%">Contact</th>
+            <th style="width:10%">Status</th>
+            <th style="width:15%">Decision</th>
           </tr>
         </thead>
         <tbody id="approvedMembersTableBody">
           <tr>
-            <td colspan="3" style="opacity:0.6; font-style:italic; padding:10px;">Loading approved members...</td>
+            <td colspan="5" style="opacity:0.6; font-style:italic; padding:10px;">Loading approved members...</td>
           </tr>
         </tbody>
       </table>
@@ -146,7 +184,7 @@
             <th style="width:25%;">Member Details</th>
             <th style="width:15%;">Selection</th>
             <th style="width:30%;">Loan Status Rules &amp; Actions</th>
-            <th style="width:20%;">
+            <th class="loan-header-menu">
               <div class="menu-dropdown">
                 <select class="menu-dropdown-select" onchange="executeMainMenuAction(this)">
                   <option value="" selected disabled>⚙️ Main Menu</option>
@@ -158,9 +196,9 @@
                 </select>
               </div>
             </th>
-            <th style="width:5%;">
-              <div style="display:flex; justify-content:flex-end;">
-                <button class="btn-del" onclick="deleteSelectedMembers()">Delete Selected</button>
+            <th class="loan-header-action">
+              <div class="button-group" style="justify-content:flex-end; width:100%;">
+                <button class="btn-del small" onclick="deleteSelectedMembers()">🗑 Delete Selected</button>
               </div>
             </th>
           </tr>
@@ -173,7 +211,10 @@
          SECTION 3: TREASURER CONSOLE (Items 1–7)
     ══════════════════════════════════════════════════════ -->
     <div id="secretaryHub" class="section" style="display:none;">
-      <h2>Treasurer Command Console</h2>
+      <div style="display: flex; justify-content: space-between; align-items: center;">
+        <h2>Treasurer Console</h2>
+        <button class="action-btn" style="background: #0077ff; padding: 6px 12px; font-size: 12px;" onclick="exportTableToCSV('memberReportTableBody', 'Treasurer_Console_Ledger.csv')"><i class="fas fa-file-csv"></i> Export as CSV</button>
+      </div>
 
       <!-- Subsidiary Scope Selector -->
       <div style="margin-bottom:20px; background:rgba(0,224,255,0.1); padding:15px; border-radius:8px;">
@@ -192,6 +233,59 @@
             style="margin-bottom:0; flex-grow:1;">
           <button class="action-btn" style="background:#4caf50; white-space:nowrap;" onclick="addNewSubsidiary()">+ Add
             Branch</button>
+        </div>
+      </div>
+
+      <!-- ══ AUTHORIZATION & RECONCILIATION QUEUE ══ -->
+      <div class="hub-module-card" id="authorizationQueuePanel" style="border: 1px solid #4caf50; background: rgba(76,175,80,0.05);">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+          <h3 style="margin: 0;">Authorization & Reconciliation Queue</h3>
+          <button class="action-btn" style="background: #555; padding: 5px 12px; font-size: 11px;" onclick="loadAuthorizationQueue()">🔄 Refresh</button>
+        </div>
+
+        <!-- Pending Contributions Sub-panel -->
+        <div style="margin-bottom: 25px;">
+          <h4 style="color: #4caf50; border-bottom: 1px solid rgba(76,175,80,0.3); padding-bottom: 8px; margin-bottom: 12px;">
+            💰 Pending Member Contributions (Dues & Payments)
+          </h4>
+          <div id="contributionsQueueLoading" style="color:#aaa; font-size:13px; font-style:italic;">Loading...</div>
+          <table id="contributionsQueueTable" style="width:100%; border-collapse:collapse; display:none;">
+            <thead>
+              <tr style="text-align: left; font-size: 13px; border-bottom: 1px solid #333;">
+                <th style="padding: 8px 6px;">ID</th>
+                <th style="padding: 8px 6px;">Member</th>
+                <th style="padding: 8px 6px;">Amount (Ksh)</th>
+                <th style="padding: 8px 6px;">Method</th>
+                <th style="padding: 8px 6px;">Receipt</th>
+                <th style="padding: 8px 6px;">Status</th>
+                <th style="padding: 8px 6px;">Action</th>
+              </tr>
+            </thead>
+            <tbody id="contributionsQueueBody"></tbody>
+          </table>
+          <p id="contributionsQueueEmpty" style="color:#888; font-size:13px; display:none;">No pending contributions in queue.</p>
+        </div>
+
+        <!-- Pending Expense Claims Sub-panel -->
+        <div>
+          <h4 style="color: #0077ff; border-bottom: 1px solid rgba(0,119,255,0.3); padding-bottom: 8px; margin-bottom: 12px;">
+            🧾 Pending Expense Claim Vouchers
+          </h4>
+          <div id="expensesQueueLoading" style="color:#aaa; font-size:13px; font-style:italic;">Loading...</div>
+          <table id="expensesQueueTable" style="width:100%; border-collapse:collapse; display:none;">
+            <thead>
+              <tr style="text-align: left; font-size: 13px; border-bottom: 1px solid #333;">
+                <th style="padding: 8px 6px;">ID</th>
+                <th style="padding: 8px 6px;">Category</th>
+                <th style="padding: 8px 6px;">Amount (Ksh)</th>
+                <th style="padding: 8px 6px;">Receipt</th>
+                <th style="padding: 8px 6px;">Status</th>
+                <th style="padding: 8px 6px;">Action</th>
+              </tr>
+            </thead>
+            <tbody id="expensesQueueBody"></tbody>
+          </table>
+          <p id="expensesQueueEmpty" style="color:#888; font-size:13px; display:none;">No pending expense claims in queue.</p>
         </div>
       </div>
 
@@ -220,10 +314,10 @@
         <h3>2. Live Meeting Agenda Workspace (Drag-and-Drop)</h3>
         <p>Bind member loan packages into live evaluation tracks during meetings:</p>
         <div class="drag-container">
-          <div class="drag-box" id="documentPool" ondragover="allowDrop(event)"
-            ondrop="handleDocumentDrop(event, 'pool')"></div>
-          <div class="drag-box" id="agendaTimeline" ondragover="allowDrop(event)"
-            ondrop="handleDocumentDrop(event, 'agenda')"></div>
+          <div class="drag-box" id="documentPool" ondragover="allowDrop(event)" ondragenter="handleDragEnter(event, 'documentPool')"
+            ondragleave="handleDragLeave(event, 'documentPool')" ondrop="handleDocumentDrop(event, 'pool')"></div>
+          <div class="drag-box" id="agendaTimeline" ondragover="allowDrop(event)" ondragenter="handleDragEnter(event, 'agendaTimeline')"
+            ondragleave="handleDragLeave(event, 'agendaTimeline')" ondrop="handleDocumentDrop(event, 'agenda')"></div>
         </div>
 
         <h4 style="margin-top:20px; color:#81c784;">Live Group Approval Voting Portal</h4>
@@ -259,6 +353,11 @@
           <div>
             <div style="font-size:11px; text-transform:uppercase; margin-bottom:6px; color:#81c784; font-weight:bold;">
               Chama Official Registry Compilation Sheet</div>
+            <div style="display:flex; gap:8px; margin-bottom:8px; align-items:center;">
+              <button class="action-btn" style="background:#009688; padding:6px 10px; font-size:13px;" onclick="downloadRegistry()">⬇️ Download</button>
+              <button class="action-btn" style="background:#00e0ff; color:#000; padding:6px 10px; font-size:13px;" onclick="shareRegistry()">🔗 Share</button>
+              <button class="action-btn" style="background:#555; padding:6px 10px; font-size:13px;" onclick="copyRegistryToClipboard()">📋 Copy</button>
+            </div>
             <div class="pdf-preview-box" id="pdfPreviewContainer"></div>
           </div>
         </div>
@@ -996,7 +1095,10 @@
          SECTION 4: REPAYMENTS LEDGER
     ══════════════════════════════════════════════════════ -->
     <div id="repayments" class="section" style="display:none;">
-      <h2>Repayments Ledger Tracking</h2>
+      <div style="display: flex; justify-content: space-between; align-items: center;">
+        <h2>Repayments Ledger Tracking</h2>
+        <button class="action-btn" style="background: #0077ff; padding: 6px 12px; font-size: 12px;" onclick="exportTableToCSV('repaymentsTableBody', 'Repayments_Ledger.csv')"><i class="fas fa-file-csv"></i> Export as CSV</button>
+      </div>
       <p>Real-time eligibility evaluations dynamically computed to eliminate errors during meetings:</p>
       <table>
         <thead>
@@ -1520,8 +1622,18 @@
   <script src="home.js"></script>
   <script src="home-listeners.js"></script>
   <script>
-    function promptDisableBlur() {
-      // Create a custom modal "array message" for password input
+    async function promptDisableBlur() {
+      // First, fetch current state
+      let currentState = true;
+      try {
+         const res = await fetch('/api/settings/blur');
+         const data = await res.json();
+         currentState = data.blurEnabled;
+      } catch(e) {}
+      
+      const newState = !currentState;
+      const actionText = newState ? "Enable Screen Blur" : "Block Screen Blur";
+
       const overlay = document.createElement("div");
       overlay.id = "disableBlurModal";
       overlay.style.cssText = "position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(0,0,0,0.8); z-index:100000; display:flex; justify-content:center; align-items:center;";
@@ -1530,44 +1642,68 @@
       modal.style.cssText = "background:#1a1a2e; border:1px solid #00e0ff; border-radius:10px; padding:25px; width:300px; text-align:center; box-shadow:0 0 20px rgba(0,224,255,0.3);";
       
       const title = document.createElement("h3");
-      title.innerText = "Disable Blur Effect";
+      title.innerText = actionText;
       title.style.cssText = "color:#fff; margin-top:0; margin-bottom:15px;";
       
+      const inputWrap = document.createElement("div");
+      inputWrap.style.cssText = "position: relative; margin-bottom: 15px;";
+
       const input = document.createElement("input");
       input.type = "password";
       input.placeholder = "Enter admin password...";
-      input.style.cssText = "width:100%; padding:10px; margin-bottom:15px; border-radius:5px; border:1px solid rgba(255,255,255,0.2); background:rgba(0,0,0,0.5); color:#fff; box-sizing:border-box;";
+      input.style.cssText = "width:100%; padding:10px; padding-right:40px; border-radius:5px; border:1px solid rgba(255,255,255,0.2); background:rgba(0,0,0,0.5); color:#fff; box-sizing:border-box;";
       
+      const eyeIcon = document.createElement("i");
+      eyeIcon.className = "fas fa-eye";
+      eyeIcon.style.cssText = "position: absolute; right: 10px; top: 12px; color: #aaa; cursor: pointer;";
+      eyeIcon.onclick = () => {
+          if (input.type === "password") {
+              input.type = "text";
+              eyeIcon.className = "fas fa-eye-slash";
+          } else {
+              input.type = "password";
+              eyeIcon.className = "fas fa-eye";
+          }
+      };
+
+      inputWrap.appendChild(input);
+      inputWrap.appendChild(eyeIcon);
+
       const btnGroup = document.createElement("div");
       btnGroup.style.display = "flex";
       btnGroup.style.gap = "10px";
       
       const btnOk = document.createElement("button");
-      btnOk.innerText = "OK";
+      btnOk.innerText = "Confirm";
       btnOk.style.cssText = "flex:1; padding:8px; background:#4caf50; color:#fff; border:none; border-radius:5px; cursor:pointer;";
       
       const btnCancel = document.createElement("button");
       btnCancel.innerText = "Cancel";
       btnCancel.style.cssText = "flex:1; padding:8px; background:#f44336; color:#fff; border:none; border-radius:5px; cursor:pointer;";
       
-      btnOk.onclick = () => {
+      btnOk.onclick = async () => {
          const pass = input.value;
-         if (pass === "admin123" || pass === "admin") {
-             localStorage.setItem("disableBlurEffect", "true");
-             alert("Blur effect disabled successfully.");
-             const adminGate = document.getElementById("adminAuthGate");
-             if (adminGate) {
-                 adminGate.classList.add("gate-dissolving");
-                 setTimeout(() => adminGate.remove(), 500);
+         if(!pass) return alert("Enter admin password.");
+         btnOk.innerText = "Processing...";
+         
+         try {
+             const res = await fetch('/api/settings/blur', {
+                 method: 'POST',
+                 headers: { 'Content-Type': 'application/json' },
+                 body: JSON.stringify({ password: pass, blurEnabled: newState })
+             });
+             const data = await res.json();
+             if (data.status === 'success') {
+                 alert("Screen blur state updated successfully.");
+                 document.body.removeChild(overlay);
+                 applyBlurState(data.blurEnabled);
+             } else {
+                 alert("Error: " + data.message);
+                 btnOk.innerText = "Confirm";
              }
-             const bgCarousel = document.getElementById("bg-carousel");
-             if (bgCarousel) {
-                 const slides = bgCarousel.querySelectorAll(".bg-slide");
-                 slides.forEach(slide => slide.style.filter = "none");
-             }
-             document.body.removeChild(overlay);
-         } else {
-             alert("Incorrect password.");
+         } catch(e) {
+             alert("Server error.");
+             btnOk.innerText = "Confirm";
          }
       };
       
@@ -1577,7 +1713,7 @@
       btnGroup.appendChild(btnOk);
       
       modal.appendChild(title);
-      modal.appendChild(input);
+      modal.appendChild(inputWrap);
       modal.appendChild(btnGroup);
       overlay.appendChild(modal);
       
@@ -1585,15 +1721,54 @@
       input.focus();
     }
 
+    function applyBlurState(enabled) {
+        let adminGate = document.getElementById("adminAuthGate");
+        const bgCarousel = document.getElementById("bg-carousel");
+        
+        if (!enabled) {
+            if (adminGate) {
+                adminGate.classList.add("gate-dissolving");
+                setTimeout(() => {
+                    adminGate.style.display = "none";
+                    adminGate.remove();
+                }, 500);
+            }
+            if (bgCarousel) {
+                const slides = bgCarousel.querySelectorAll(".bg-slide");
+                slides.forEach(slide => slide.style.filter = "none");
+            }
+        } else {
+            // IF ENABLED, LOCK THE SCREEN
+            if (!adminGate) {
+                adminGate = document.createElement("div");
+                adminGate.id = "adminAuthGate";
+                adminGate.innerHTML = `
+                    <div class="admin-gate-card">
+                        <i class="fas fa-lock" style="font-size: 3rem; color: #00e0ff; margin-bottom: 20px;"></i>
+                        <h2 style="color: #fff; margin-bottom: 10px; border: none;">System Locked</h2>
+                        <p style="color: #aaa; margin-bottom: 25px; font-size: 14px;">The administrative console has been locked. Enter the master password to regain access.</p>
+                        <button onclick="promptDisableBlur()" style="padding: 12px 24px; background: linear-gradient(45deg, #0077ff, #00e0ff); border: none; border-radius: 8px; color: #fff; font-weight: bold; cursor: pointer; width: 100%;">Unlock Console</button>
+                    </div>
+                `;
+                document.body.appendChild(adminGate);
+            }
+            adminGate.classList.remove("gate-dissolving");
+            adminGate.style.display = "flex";
+
+            if (bgCarousel) {
+                const slides = bgCarousel.querySelectorAll(".bg-slide");
+                slides.forEach(slide => slide.style.filter = "blur(12px) brightness(0.4)");
+            }
+        }
+    }
+
     // Apply the disable blur effect logic on page load
-    window.addEventListener("DOMContentLoaded", () => {
-       if (localStorage.getItem("disableBlurEffect") === "true") {
-           const adminGate = document.getElementById("adminAuthGate");
-           if (adminGate) {
-               adminGate.style.display = "none";
-               adminGate.remove();
-           }
-       }
+    window.addEventListener("DOMContentLoaded", async () => {
+        try {
+            const res = await fetch('/api/settings/blur');
+            const data = await res.json();
+            applyBlurState(data.blurEnabled);
+        } catch(e) {}
     });
   </script>
 </body>

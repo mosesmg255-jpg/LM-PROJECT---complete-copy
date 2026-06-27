@@ -10,31 +10,98 @@ const STORAGE_KEYS = {
     MEMBERS_POOL: 'membersPool'
 };
 
+const WHATSAPP_CACHE_KEY = 'whatsappMessageCache';
+const DEFAULT_WHATSAPP_MESSAGE = 'Hello Admin, I need assistance with my account. Please respond when available.';
 let CURRENT_SESSION = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSION)) || null;
+let ADMIN_PHONE = '';
+let WHATSAPP_MESSAGE_CACHE = localStorage.getItem(WHATSAPP_CACHE_KEY) || '';
+let WHATSAPP_FRAME_LOADED = false;
+let WHATSAPP_FRAME_TIMER = null;
+let WHATSAPP_FAIL_TIMER = null;
+
+function getCachedWhatsAppMessage() {
+    return WHATSAPP_MESSAGE_CACHE || localStorage.getItem(WHATSAPP_CACHE_KEY) || DEFAULT_WHATSAPP_MESSAGE;
+}
 
 /**
  * ==========================================================================
  * INITIALIZATION ENGINE RUNNER
  * ==========================================================================
  */
+let IS_DEV_MODE = false;
+
+/* ==========================================================================
+   DARK MODE TOGGLE
+   ========================================================================== */
+function toggleMemberTheme() {
+    const isLight = document.body.classList.toggle('light-mode');
+    localStorage.setItem('member_light_mode', isLight);
+    const icon = document.getElementById('themeIcon');
+    if (icon) {
+        icon.className = isLight ? 'fas fa-moon' : 'fas fa-sun';
+    }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
-    // Check if blur effect is disabled by admin
+    // Check if session timed out and persist the timeout gate across refreshes
+    const sessionTimedOut = localStorage.getItem('sessionTimedOut') === 'true';
+    const timeoutTime = parseInt(localStorage.getItem('sessionTimeoutTime') || '0');
+    const now = Date.now();
+    const TIMEOUT_GATE_DURATION = 30 * 60 * 1000; // Keep gate active for 30 minutes
+    
+    if (sessionTimedOut && (now - timeoutTime) < TIMEOUT_GATE_DURATION) {
+        // Session timed out and gate is still valid - show it
+        const gate = document.getElementById('authBlurGate');
+        if (gate) {
+            showSessionTimeoutGate();
+        }
+        // Don't proceed with normal initialization
+        return;
+    } else if (sessionTimedOut && (now - timeoutTime) >= TIMEOUT_GATE_DURATION) {
+        // Timeout gate expired, clear the flag
+        localStorage.removeItem('sessionTimedOut');
+        localStorage.removeItem('sessionTimeoutTime');
+    }
+    
+    // Restore light mode state
+    if (localStorage.getItem('member_light_mode') === 'true') {
+        document.body.classList.add('light-mode');
+        const icon = document.getElementById('themeIcon');
+        if (icon) icon.className = 'fas fa-moon';
+    } else {
+        const icon = document.getElementById('themeIcon');
+        if (icon) icon.className = 'fas fa-sun'; // default icon since base is dark
+    }
+    // Check if blur effect is disabled locally (member logged in)
     if (localStorage.getItem("disableBlurEffect") === "true") {
         const gate = document.getElementById("authBlurGate");
         if (gate) {
             gate.style.display = "none";
             gate.remove();
         }
+    } else {
+        // If not logged in locally, check if admin globally blocked it
+        fetch('/api/settings/blur').then(res => res.json()).then(data => {
+            if (data.blurEnabled === false) {
+                const gate = document.getElementById("authBlurGate");
+                if (gate) {
+                    gate.style.display = "none";
+                    gate.remove();
+                }
+            }
+        }).catch(err => console.error(err));
     }
 
-    // Initialize session timeout (10 minutes) with logout redirect
+    // Initialize session timeout (5 minutes) with logout redirect
     if (typeof initSessionTimeout === 'function') {
-        initSessionTimeout({ timeoutMinutes: 10, onTimeout: logoutMember });
+        initSessionTimeout({ timeoutMinutes: 5, onTimeout: logoutMember });
     }
     initializeNavigationEngine();
     synchronizeNotificationStreams();
     evaluateSessionUIModifications();
     rebuildMetricsDashboard();
+    loadAdminPhoneNumber();
+    loadDefaultBrowserShell();
 
     // Check for password reset token in URL
     const urlParams = new URLSearchParams(window.location.search);
@@ -164,6 +231,7 @@ async function handleMemberLogin(event) {
         postSystemLogToAdmin(`Access notification: ${member.full_name || member.name} initiated session login handshake.`, 'security');
         localStorage.setItem('disableBlurEffect', 'true');
         await refreshStateSync();
+        await loadAdminPhoneNumber();
         alert("Authentication successful. Welcome back!");
     } catch (error) {
         alert(error.message || "Login failed. Please confirm credentials.");
@@ -282,6 +350,7 @@ async function handleMemberRegister(event) {
     const email = document.getElementById("regEmail").value.trim();
     const phone = document.getElementById("regPhone").value.trim();
     const password = document.getElementById("regPassword").value;
+    const pin = document.getElementById("regPin").value;
 
     if (document.getElementById("settingSimulatedDelay").checked) {
         await new Promise(r => setTimeout(r, 600));
@@ -290,7 +359,7 @@ async function handleMemberRegister(event) {
     try {
         const result = await apiRequest('members/create', {
             method: 'POST',
-            body: JSON.stringify({ full_name: name, email, phone, password })
+            body: JSON.stringify({ full_name: name, email, phone, password, pin })
         });
 
         CURRENT_SESSION = {
@@ -409,10 +478,57 @@ function setFunctionalSectionsLock(shouldLock) {
 }
 
 function logoutMember() {
-    // Clear session and redirect to timeout page
-    localStorage.removeItem(STORAGE_KEYS.SESSION);
+    // Mark session as timed out
+    localStorage.setItem('sessionTimedOut', 'true');
+    localStorage.setItem('sessionTimeoutTime', Date.now().toString());
     CURRENT_SESSION = null;
-    window.location.href = 'laddingpage.html';
+    
+    // Show blur gate with timeout message
+    showSessionTimeoutGate();
+}
+
+function showSessionTimeoutGate() {
+    const gate = document.getElementById('authBlurGate');
+    if (!gate) return;
+    
+    // Remove any existing message and update
+    const existingMsg = gate.querySelector('.timeout-message');
+    if (existingMsg) existingMsg.remove();
+    
+    // Create timeout message
+    const timeoutMsg = document.createElement('div');
+    timeoutMsg.className = 'timeout-message';
+    timeoutMsg.style.cssText = `
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        background: rgba(15, 23, 42, 0.95);
+        padding: 2rem;
+        border-radius: 12px;
+        border: 2px solid #ef4444;
+        text-align: center;
+        color: #f8fafc;
+        z-index: 10001;
+        max-width: 400px;
+    `;
+    timeoutMsg.innerHTML = `
+        <h3 style="color: #ef4444; margin-bottom: 1rem;">Session Expired</h3>
+        <p style="margin-bottom: 1.5rem; color: #cbd5e1;">Your session timed out due to 5 minutes of inactivity. Please sign in again.</p>
+        <button onclick="location.reload()" style="
+            background: #38bdf8;
+            color: #000;
+            border: none;
+            padding: 0.75rem 1.5rem;
+            border-radius: 6px;
+            font-weight: bold;
+            cursor: pointer;
+            font-size: 1rem;
+        ">Sign In Again</button>
+    `;
+    
+    gate.appendChild(timeoutMsg);
+    gate.style.display = 'flex';
 }
 
 function executeLogoutSequence(e) {
@@ -474,7 +590,14 @@ function openAuthPortal(e, sectionId) {
  * ==========================================================================
  */
 function postSystemLogToAdmin(msg, category) {
-    let globalLogs = JSON.parse(localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS)) || [];
+    let globalLogsRaw = localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS);
+    let globalLogs;
+    try {
+        globalLogs = JSON.parse(globalLogsRaw);
+    } catch (e) {
+        globalLogs = null;
+    }
+    if (!Array.isArray(globalLogs)) globalLogs = [];
     globalLogs.push({
         id: 'LOG-' + Date.now(),
         message: msg,
@@ -485,7 +608,14 @@ function postSystemLogToAdmin(msg, category) {
 }
 
 function postApprovalRequestToAdmin(msg, category) {
-    let adminLogs = JSON.parse(localStorage.getItem('adminNotifications')) || [];
+    let adminRaw = localStorage.getItem('adminNotifications');
+    let adminLogs;
+    try {
+        adminLogs = JSON.parse(adminRaw);
+    } catch (e) {
+        adminLogs = null;
+    }
+    if (!Array.isArray(adminLogs)) adminLogs = [];
     adminLogs.unshift({
         id: 'ADMIN-' + Date.now(),
         message: msg,
@@ -513,6 +643,74 @@ async function apiGetMemberById(id) {
     return await apiRequest(`members/view?id=${id}`, { method: 'GET' });
 }
 
+async function loadAdminPhoneNumber() {
+    // Load dynamic admin contact based on member's approver or fall back to system contact
+    try {
+        let url;
+        if (CURRENT_SESSION && CURRENT_SESSION.email) {
+            url = `${API_BASE_URL}/members/approver-contact?email=${encodeURIComponent(CURRENT_SESSION.email)}`;
+        } else {
+            // fallback route returning system admin when session not yet present
+            url = `${API_BASE_URL}/members/approver-contact`;
+        }
+
+        const response = await fetch(url);
+        if (!response.ok) throw new Error('Failed to load admin contact');
+        const approverData = await response.json();
+
+        // Normalise response (some routes return { data: {...} })
+        const payload = approverData.data || approverData || {};
+
+        ADMIN_PHONE = String(payload.admin_phone || payload.adminPhone || localStorage.getItem('currentAdminPhone') || '').trim();
+        if (ADMIN_PHONE) localStorage.setItem('currentAdminPhone', ADMIN_PHONE);
+
+        const adminNameDisplay = document.getElementById('adminNameDisplay');
+        const adminPhoneDisplay = document.getElementById('adminPhoneDisplay');
+        const adminEmailDisplay = document.getElementById('adminEmailDisplay');
+        const adminContactHint = document.getElementById('adminContactHint');
+
+        if (adminNameDisplay) adminNameDisplay.textContent = payload.admin_name || payload.adminName || 'System Admin';
+        if (adminPhoneDisplay) adminPhoneDisplay.textContent = ADMIN_PHONE || 'Not provided';
+        if (adminEmailDisplay) adminEmailDisplay.textContent = payload.admin_email || payload.adminEmail || 'Not provided';
+        if (adminContactHint) adminContactHint.textContent = ADMIN_PHONE ? `✓ ${payload.admin_name || payload.adminName || 'System'} is your assigned officer` : 'Admin contact details unavailable';
+    } catch (err) {
+        console.warn('Unable to load admin contact:', err);
+        const adminNameDisplay = document.getElementById('adminNameDisplay');
+        const adminPhoneDisplay = document.getElementById('adminPhoneDisplay');
+        const adminEmailDisplay = document.getElementById('adminEmailDisplay');
+        const adminContactHint = document.getElementById('adminContactHint');
+        if (adminNameDisplay) adminNameDisplay.textContent = 'System Admin';
+        if (adminPhoneDisplay) adminPhoneDisplay.textContent = 'Not provided';
+        if (adminEmailDisplay) adminEmailDisplay.textContent = 'Not provided';
+        if (adminContactHint) adminContactHint.textContent = 'Admin contact details unavailable';
+    }
+}
+
+/**
+ * Open WhatsApp Web chat with the admin using the displayed phone number.
+ * Falls back to a web.whatsapp.com URL with the cached message.
+ */
+function openWhatsAppChatWithAdmin(e) {
+    if (e) e.preventDefault();
+    const input = document.getElementById('chatMessageInput');
+    const message = encodeURIComponent((input && input.value.trim()) || getCachedWhatsAppMessage());
+    const phone = ADMIN_PHONE || localStorage.getItem('currentAdminPhone') || '';
+    if (!phone) {
+        alert('Admin phone number is not available. Please try again later.');
+        return;
+    }
+
+    // Normalize phone: remove non-digits and ensure it begins with country code (fallback to +254 if unknown length)
+    let digits = phone.replace(/[^0-9]/g, '');
+    if (digits.length === 9) digits = '254' + digits; // assume local number without leading zero
+    if (digits.length === 10 && digits.startsWith('0')) digits = digits.slice(1);
+    const waUrl = `https://web.whatsapp.com/send?phone=${digits}&text=${message}`;
+
+    // Cache message for later use and open in new window
+    localStorage.setItem(WHATSAPP_CACHE_KEY, message);
+    window.open(waUrl, '_blank');
+}
+
 function synchronizeNotificationStreams() {
     const feed = document.getElementById("memberNotificationFeed");
     if (!feed) return;
@@ -536,6 +734,41 @@ function synchronizeNotificationStreams() {
 
 /**
  * ==========================================================================
+ * TRANSACTIONAL PIN VERIFICATION
+ * ==========================================================================
+ */
+let pendingTransactionCallback = null;
+
+function promptForTransactionPin(callback) {
+    pendingTransactionCallback = callback;
+    document.getElementById("transactionPinInput").value = '';
+    document.getElementById("securityPinModal").style.display = 'flex';
+}
+
+function openTransactionPinModal(callback) {
+    promptForTransactionPin(callback);
+}
+
+function cancelTransactionPin() {
+    pendingTransactionCallback = null;
+    document.getElementById("securityPinModal").style.display = 'none';
+}
+
+function confirmTransactionPin() {
+    const pin = document.getElementById("transactionPinInput").value;
+    if (pin.length !== 4) {
+        alert("Please enter a valid 4-digit PIN.");
+        return;
+    }
+    document.getElementById("securityPinModal").style.display = 'none';
+    if (pendingTransactionCallback) {
+        pendingTransactionCallback(pin);
+        pendingTransactionCallback = null;
+    }
+}
+
+/*
+ * ==========================================================================
  * REAL-TIME LOAN & MEETING LIFECYCLE MANAGERS
  * ==========================================================================
  */
@@ -546,23 +779,25 @@ async function processLoanApplication(event) {
     const amt = parseFloat(document.getElementById("loanAmount").value);
     const dur = parseInt(document.getElementById("loanDuration").value);
 
-    if (document.getElementById("settingSimulatedDelay").checked) {
-        await new Promise(r => setTimeout(r, 500));
-    }
+    promptForTransactionPin(async (pin) => {
+        if (document.getElementById("settingSimulatedDelay").checked) {
+            await new Promise(r => setTimeout(r, 500));
+        }
 
-    try {
-        const payload = {
-            member_id: CURRENT_SESSION.id,
-            amount: amt,
-            duration: dur,
-            interest_rate: 12
-        };
+        try {
+            const payload = {
+                member_id: CURRENT_SESSION.id,
+                amount: amt,
+                duration: dur,
+                interest_rate: 12,
+                pin: pin
+            };
 
-        // Post straight to backend live router channel
-        const result = await apiRequest('loans/create', {
-            method: 'POST',
-            body: JSON.stringify(payload)
-        });
+            // Post straight to backend live router channel
+            const result = await apiRequest('loans/create', {
+                method: 'POST',
+                body: JSON.stringify(payload)
+            });
 
         // Fallback sync vector configuration to keep administrative ledger in home.html aligned instantly
         let sharedLoans = JSON.parse(localStorage.getItem('loans')) || [];
@@ -588,6 +823,7 @@ async function processLoanApplication(event) {
     } catch (error) {
         alert(error.message || "Failed to submit loan request to database.");
     }
+    });
 }
 
 async function processLoanSettlement(event) {
@@ -606,18 +842,20 @@ async function processLoanSettlement(event) {
     const loanIdx = sharedLoans.findIndex(l => l.id === targetId);
     if (loanIdx === -1) return;
 
-    try {
-        const dbLoanId = sharedLoans[loanIdx].db_id || targetId.replace('LNK-', '');
-        
-        await apiRequest('repayments/create', {
-            method: 'POST',
-            body: JSON.stringify({
-                loan_id: dbLoanId,
-                member_id: CURRENT_SESSION.id,
-                amount: payVal,
-                payment_method: method
-            })
-        });
+    promptForTransactionPin(async (pin) => {
+        try {
+            const dbLoanId = sharedLoans[loanIdx].db_id || targetId.replace('LNK-', '');
+            
+            await apiRequest('repayments/create', {
+                method: 'POST',
+                body: JSON.stringify({
+                    loan_id: dbLoanId,
+                    member_id: CURRENT_SESSION.id,
+                    amount: payVal,
+                    payment_method: method,
+                    pin: pin
+                })
+            });
 
         // Apply visual transaction deduction onto client ledger tracking parameters
         sharedLoans[loanIdx].amount -= payVal;
@@ -647,6 +885,7 @@ async function processLoanSettlement(event) {
     } catch (error) {
         alert(error.message || "Repayment rejected by database verification.");
     }
+    });
 }
 
 function triggerJoinMeeting() {
@@ -697,33 +936,335 @@ function postNotificationToChannels(msg, type) {
 
 /**
  * ==========================================================================
+ * TOAST NOTIFICATION DISPLAY
+ * ==========================================================================
+ */
+function showToast(message, type = 'info') {
+    let existingToast = document.getElementById('memberToastContainer');
+    if (existingToast) {
+        existingToast.remove();
+    }
+
+    const toastContainer = document.createElement('div');
+    toastContainer.id = 'memberToastContainer';
+    toastContainer.style.cssText = `
+        position: fixed;
+        top: 20px;
+        right: 20px;
+        z-index: 99999;
+        animation: slideInRight 0.3s ease-out;
+    `;
+
+    const toastBox = document.createElement('div');
+    toastBox.className = `toast-notification toast-${type}`;
+    toastBox.style.cssText = `
+        background: ${type === 'success' ? '#10b981' : type === 'error' ? '#ef4444' : '#3b82f6'};
+        color: white;
+        padding: 12px 16px;
+        border-radius: 6px;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        font-size: 14px;
+        font-weight: 500;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 250px;
+    `;
+
+    const icon = type === 'success' ? '✓' : type === 'error' ? '✕' : 'ℹ';
+    toastBox.innerHTML = `<span style="font-size: 18px;">${icon}</span><span>${message}</span>`;
+    
+    toastContainer.appendChild(toastBox);
+    document.body.appendChild(toastContainer);
+
+    // Add animation keyframes if not present
+    if (!document.getElementById('toastAnimationStyle')) {
+        const style = document.createElement('style');
+        style.id = 'toastAnimationStyle';
+        style.textContent = `
+            @keyframes slideInRight {
+                from {
+                    transform: translateX(400px);
+                    opacity: 0;
+                }
+                to {
+                    transform: translateX(0);
+                    opacity: 1;
+                }
+            }
+            @keyframes slideOutRight {
+                from {
+                    transform: translateX(0);
+                    opacity: 1;
+                }
+                to {
+                    transform: translateX(400px);
+                    opacity: 0;
+                }
+            }
+        `;
+        document.head.appendChild(style);
+    }
+
+    // Auto-remove after 3 seconds
+    setTimeout(() => {
+        toastBox.style.animation = 'slideOutRight 0.3s ease-out forwards';
+        setTimeout(() => toastContainer.remove(), 300);
+    }, 3000);
+}
+
+/**
+ * ==========================================================================
  * INTERNAL INSTANT COMMUNICATIONS ENGINE (CHATBOX)
  * ==========================================================================
  */
-function dispatchChatMessage(e) {
+function openWhatsAppChatWithAdmin(e) {
     e.preventDefault();
     const input = document.getElementById("chatMessageInput");
-    const windowEl = document.getElementById("chatWindow");
-    if (!input || !windowEl) return;
+    if (!input) return;
     
-    const msg = input.value.trim();
-    if (!msg) return;
+    if (!ADMIN_PHONE) {
+        showToast('Admin phone number not available', 'error');
+        return;
+    }
 
-    const outBubble = document.createElement("div");
-    outBubble.className = "chat-bubble outbound";
-    outBubble.innerText = msg;
-    windowEl.appendChild(outBubble);
+    const msg = input.value.trim();
+    if (!msg) {
+        showToast('Please type a message first', 'error');
+        return;
+    }
+
+    const normalized = String(ADMIN_PHONE).replace(/[^0-9]/g, '');
+    if (!normalized) {
+        showToast('Admin phone number is invalid', 'error');
+        return;
+    }
+
+    const memberName = CURRENT_SESSION ? (CURRENT_SESSION.full_name || CURRENT_SESSION.name) : "Member";
+    const messagePreview = `From ${memberName}: ${msg}`;
+    WHATSAPP_MESSAGE_CACHE = messagePreview;
+    localStorage.setItem(WHATSAPP_CACHE_KEY, messagePreview);
+    const displayPhone = ADMIN_PHONE.trim().startsWith('+') ? ADMIN_PHONE.trim() : `+${normalized}`;
+
+    const encoded = encodeURIComponent(messagePreview);
+    const url = `https://web.whatsapp.com/send?phone=${normalized}&text=${encoded}`;
+    
+    showToast(`Opening WhatsApp with ${displayPhone}...`, 'success');
+    window.open(url, '_blank', 'noopener');
     
     input.value = "";
-    windowEl.scrollTop = windowEl.scrollHeight;
+}
 
-    setTimeout(() => {
-        const inBubble = document.createElement("div");
-        inBubble.className = "chat-bubble inbound";
-        inBubble.innerHTML = `<strong>Desk Support:</strong> Secure routing verification clear for text block message transmission.`;
-        windowEl.appendChild(inBubble);
-        windowEl.scrollTop = windowEl.scrollHeight;
-    }, 1000);
+function showWhatsAppFrame(url) {
+    const container = document.getElementById('whatsappFrameContainer');
+    const frame = document.getElementById('whatsappFrame');
+    if (!container || !frame) return;
+
+    if (WHATSAPP_FRAME_TIMER) {
+        clearTimeout(WHATSAPP_FRAME_TIMER);
+        WHATSAPP_FRAME_TIMER = null;
+    }
+    if (WHATSAPP_FAIL_TIMER) {
+        clearTimeout(WHATSAPP_FAIL_TIMER);
+        WHATSAPP_FAIL_TIMER = null;
+    }
+
+    WHATSAPP_FRAME_LOADED = false;
+    frame.style.display = 'block';
+    frame.onload = () => {
+        WHATSAPP_FRAME_LOADED = true;
+        updateBrowserStatus('Page loaded in the embedded browser.');
+    };
+
+    updateBrowserStatus(`Loading ${url}...`);
+    frame.src = url;
+    container.style.display = 'block';
+
+    WHATSAPP_FRAME_TIMER = setTimeout(() => {
+        if (!WHATSAPP_FRAME_LOADED && frame.src !== 'about:blank') {
+            updateBrowserStatus('Page load still in progress...');
+        }
+    }, 1200);
+}
+
+let SELECTED_BROWSER = 'chrome';
+
+function getBrowserHomeUrl() {
+    const homeUrls = {
+        chrome: 'https://www.google.com/webhp?igu=1',
+        firefox: 'https://www.mozilla.org/en-US/firefox/new/',
+        edge: 'https://www.microsoft.com/edge',
+        opera: 'https://www.opera.com/',
+        brave: 'https://brave.com/'
+    };
+    return homeUrls[SELECTED_BROWSER] || homeUrls.chrome;
+}
+
+function updateBrowserSelection() {
+    const selector = document.getElementById('browserSelector');
+    if (!selector) return;
+    SELECTED_BROWSER = selector.value;
+    const label = selector.options[selector.selectedIndex].text;
+    updateBrowserStatus(`Selected ${label}. Use Chrome or Open WhatsApp Chat.`);
+}
+
+function getBrowserLabel() {
+    const selector = document.getElementById('browserSelector');
+    return selector?.options[selector.selectedIndex]?.text || 'Chrome';
+}
+
+function loadDefaultBrowserShell() {
+    const selector = document.getElementById('browserSelector');
+    if (selector) {
+        selector.value = SELECTED_BROWSER;
+        updateBrowserSelection();
+    }
+    const homeUrl = getBrowserHomeUrl();
+    updateBrowserStatus('Loading Chrome by default...');
+    showWhatsAppFrame(homeUrl);
+}
+
+function openWhatsAppChat() {
+    if (!ADMIN_PHONE) return;
+    const normalized = String(ADMIN_PHONE).replace(/[^0-9]/g, '');
+    if (!normalized) return;
+    const cachedMessage = getCachedWhatsAppMessage();
+    const encoded = encodeURIComponent(cachedMessage);
+    const url = `https://web.whatsapp.com/send?phone=${normalized}&text=${encoded}`;
+    updateBrowserStatus('Opening WhatsApp Web in a new browser tab...');
+    window.open(url, '_blank', 'noopener');
+}
+
+function openBrowserHome() {
+    const homeUrl = getBrowserHomeUrl();
+    updateBrowserStatus(`Loading ${getBrowserLabel()} homepage in the live browser shell...`);
+    showWhatsAppFrame(homeUrl);
+}
+
+function refreshWhatsApp() {
+    const frame = document.getElementById('whatsappFrame');
+    if (!frame) return;
+    const currentSrc = frame.src;
+    if (currentSrc && currentSrc !== 'about:blank') {
+        frame.src = 'about:blank';
+        setTimeout(() => {
+            frame.src = currentSrc;
+        }, 100);
+    }
+}
+
+function closeWhatsAppFrame() {
+    const frame = document.getElementById('whatsappFrame');
+    if (frame) {
+        frame.src = 'about:blank';
+    }
+    updateBrowserStatus('Live browser shell cleared. Enter a new URL or search and press Go.');
+}
+
+function openCurrentUrlInTab() {
+    const homeUrl = getBrowserHomeUrl();
+    const label = getBrowserLabel();
+    updateBrowserStatus(`Opening ${label} homepage in a new tab...`);
+    window.open(homeUrl, '_blank', 'noopener');
+}
+
+function isBlockedIframeUrl(url) {
+    return false;
+}
+
+function updateBrowserStatus(message) {
+    const browserBanner = document.getElementById('browserStatusBanner');
+    const aiBanner = document.getElementById('aiStatusBanner');
+    if (aiBanner) {
+        aiBanner.textContent = message;
+        return;
+    }
+    if (browserBanner) {
+        browserBanner.textContent = message;
+    }
+}
+
+/* ==========================================================================
+   AI ASSISTANT (Client-side fallback + backend proxy if available)
+   ========================================================================== */
+function initAIAssistant() {
+    const form = document.getElementById('aiChatForm');
+    if (form) form.addEventListener('submit', aiAssistantSend);
+
+    const win = document.getElementById('aiChatWindow');
+    if (win) {
+        win.innerHTML = '<div class="ai-bubble system">Hello — I\'m your AI assistant. Ask about your account, loans, or site features.</div>';
+        win.scrollTop = win.scrollHeight;
+    }
+}
+
+async function aiAssistantSend(event) {
+    event.preventDefault();
+    const input = document.getElementById('aiChatInput');
+    const windowEl = document.getElementById('aiChatWindow');
+    if (!input || !windowEl) return;
+    const text = input.value.trim();
+    if (!text) return;
+
+    renderAIBubble('user', text);
+    input.value = '';
+    setAITyping(true);
+
+    try {
+        // Try backend AI proxy first
+        const resp = await fetch(API_BASE_URL + '/ai/assistant', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message: text, session: CURRENT_SESSION })
+        });
+
+        if (resp.ok) {
+            const body = await resp.json();
+            const reply = body.reply || body.message || JSON.stringify(body);
+            renderAIBubble('assistant', reply);
+        } else {
+            const txt = await resp.text();
+            renderAIBubble('assistant', txt || 'AI backend returned an error.');
+        }
+    } catch (err) {
+        // Offline/fallback behaviour — simple, helpful reply
+        const fallback = `Assistant (offline): I received your message: "${text}". Try asking: \"What is my loan status?\"`;
+        renderAIBubble('assistant', fallback);
+        console.warn('AI assistant proxy failed:', err);
+    } finally {
+        setAITyping(false);
+    }
+}
+
+function renderAIBubble(role, text) {
+    const windowEl = document.getElementById('aiChatWindow');
+    if (!windowEl) return;
+    const bubble = document.createElement('div');
+    bubble.className = 'ai-bubble ' + (role === 'user' ? 'outbound' : (role === 'assistant' ? 'inbound' : 'system'));
+    bubble.style.margin = '6px 0';
+    bubble.style.padding = '8px 10px';
+    bubble.style.borderRadius = '8px';
+    bubble.style.maxWidth = '95%';
+    if (role === 'user') {
+        bubble.style.background = 'linear-gradient(90deg,#3b82f6,#06b6d4)';
+        bubble.style.color = '#fff';
+        bubble.style.alignSelf = 'flex-end';
+    } else if (role === 'assistant') {
+        bubble.style.background = 'var(--bg-dark-panel)';
+        bubble.style.color = 'inherit';
+    } else {
+        bubble.style.background = 'transparent';
+        bubble.style.color = '#999';
+    }
+    bubble.innerText = text;
+    windowEl.appendChild(bubble);
+    windowEl.scrollTop = windowEl.scrollHeight;
+}
+
+function setAITyping(isTyping) {
+    const banner = document.getElementById('aiStatusBanner');
+    if (!banner) return;
+    banner.textContent = isTyping ? 'Assistant is typing ...' : 'Ready to assist.';
 }
 
 /**
@@ -743,9 +1284,9 @@ function rebuildMetricsDashboard() {
         const myLoans = ledger.filter(l => l.memberId === CURRENT_SESSION.id);
         const activeLoans = myLoans.filter(l => l.status === 'Active');
         
-        const totalTaken = myLoans.reduce((sum, l) => sum + (l.status === 'Active' ? parseFloat(l.amount) : 0), 0);
+        const totalOutstanding = myLoans.reduce((sum, l) => sum + (l.status === 'Active' ? parseFloat(l.amount) : 0), 0);
         const takenTile = document.getElementById("tileLoansTaken");
-        if (takenTile) takenTile.innerText = `Ksh ${totalTaken.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+        if (takenTile) takenTile.innerText = `Ksh ${totalOutstanding.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
         
         const activeTile = document.getElementById("tileActiveLoans");
         if (activeTile) activeTile.innerText = activeLoans.length;
@@ -757,6 +1298,20 @@ function rebuildMetricsDashboard() {
             
         const paidTile = document.getElementById("tileLoansPaid");
         if (paidTile) paidTile.innerText = `Ksh ${myRepaymentsSum.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+
+        // Update Repayment Progress Bar
+        const totalHistoricalDebt = totalOutstanding + myRepaymentsSum;
+        let progressPercent = 0;
+        if (totalHistoricalDebt > 0) {
+            progressPercent = Math.min(100, Math.round((myRepaymentsSum / totalHistoricalDebt) * 100));
+        }
+        
+        const progressBar = document.getElementById("repaymentProgressBar");
+        const progressText = document.getElementById("repaymentProgressText");
+        if (progressBar && progressText) {
+            progressBar.style.width = progressPercent + "%";
+            progressText.innerText = progressPercent + "% Paid Off";
+        }
 
         // Render targets inside payment selector input components
         const select = document.getElementById("payLoanSelect");
@@ -800,3 +1355,138 @@ function executeSystemReset() {
         window.location.reload();
     }
 }
+
+/* ==========================================================================
+ * NEW OPERATIONAL WORKFLOW MODALS (Payment & Expenses)
+ * ========================================================================== */
+function openPaymentModal() {
+    document.getElementById('paymentModal').style.display = 'flex';
+    document.getElementById('paymentForm').reset();
+    document.getElementById('paymentMemberId').value = '';
+    document.getElementById('memberSearchDropdown').style.display = 'none';
+}
+
+function openExpenseModal() {
+    document.getElementById('expenseModal').style.display = 'flex';
+    document.getElementById('expenseForm').reset();
+}
+
+function filterMemberSearch(query) {
+    const dropdown = document.getElementById('memberSearchDropdown');
+    if (!query) {
+        dropdown.style.display = 'none';
+        return;
+    }
+    const pool = JSON.parse(localStorage.getItem(STORAGE_KEYS.MEMBERS_POOL)) || [];
+    const matches = pool.filter(m => (m.full_name || m.name || '').toLowerCase().includes(query.toLowerCase()));
+    
+    if (matches.length === 0) {
+        dropdown.innerHTML = '<div style="padding: 10px; color: #888;">No active members found</div>';
+    } else {
+        dropdown.innerHTML = matches.map(m => `<div style="padding: 10px; cursor: pointer; border-bottom: 1px solid #333;" onclick="selectPaymentMember('${m.id}', '${(m.full_name || m.name || '').replace(/'/g, "\\'")}')">${m.full_name || m.name} (${m.email || ''})</div>`).join('');
+    }
+    dropdown.style.display = 'block';
+}
+
+function selectPaymentMember(id, name) {
+    document.getElementById('paymentMemberId').value = id;
+    document.getElementById('paymentMemberSearch').value = name;
+    document.getElementById('memberSearchDropdown').style.display = 'none';
+}
+
+function validateExpenseReceipt(input) {
+    if (input.files && input.files[0]) {
+        if (input.files[0].size > 10 * 1024 * 1024) {
+            alert('File size exceeds 10MB limit. Please choose a smaller file.');
+            input.value = '';
+        }
+    }
+}
+
+async function submitPayment(event) {
+    event.preventDefault();
+    const memberId = document.getElementById('paymentMemberId').value;
+    if (!memberId) return alert('Please select a valid member from the search dropdown.');
+    
+    const formData = new FormData();
+    formData.append('member_id', memberId);
+    formData.append('amount', document.getElementById('paymentAmount').value);
+    formData.append('payment_method', document.getElementById('paymentMethod').value);
+    
+    const fileInput = document.getElementById('paymentReceipt');
+    if (fileInput.files[0]) {
+        formData.append('receipt', fileInput.files[0]);
+    }
+    
+    try {
+        const response = await fetch(API_BASE_URL + '/contributions/create', {
+            method: 'POST',
+            body: formData
+        });
+        const result = await response.json();
+        if (result.status === 'success') {
+            alert('Payment recorded successfully and sent to Head Treasurer for reconciliation.');
+            document.getElementById('paymentModal').style.display = 'none';
+        } else {
+            alert('Error: ' + result.message);
+        }
+    } catch (e) {
+        alert('Failed to submit payment: ' + e.message);
+    }
+}
+
+async function submitExpense(event) {
+    event.preventDefault();
+    const formData = new FormData();
+    formData.append('member_id', CURRENT_SESSION ? CURRENT_SESSION.id : 1); // fallback if admin is testing
+    formData.append('category', document.getElementById('expenseCategory').value);
+    formData.append('amount', document.getElementById('expenseAmount').value);
+    
+    const fileInput = document.getElementById('expenseReceipt');
+    if (!fileInput.files[0]) return alert('Receipt file is mandatory.');
+    formData.append('receipt', fileInput.files[0]);
+    
+    try {
+        const response = await fetch(API_BASE_URL + '/expenses/create', {
+            method: 'POST',
+            body: formData
+        });
+        const result = await response.json();
+        if (result.status === 'success') {
+            alert('Expense claim locked and routed to Head Treasurer authorization queue.');
+            document.getElementById('expenseModal').style.display = 'none';
+        } else {
+            alert('Error: ' + result.message);
+        }
+    } catch (e) {
+        alert('Failed to submit expense claim: ' + e.message);
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  SESSION TIMEOUT (5 MINUTES INACTIVITY)
+// ═══════════════════════════════════════════════════════════════════════════
+(function() {
+    let inactivityTimer;
+    const TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
+
+    function resetTimer() {
+        clearTimeout(inactivityTimer);
+        inactivityTimer = setTimeout(logoutDueToInactivity, TIMEOUT_MS);
+    }
+
+    function logoutDueToInactivity() {
+        alert("Session expired due to inactivity. You will be logged out securely.");
+        localStorage.clear();
+        sessionStorage.clear();
+        window.location.href = 'laddingpage.html';
+    }
+
+    // Use addEventListener to avoid overwriting existing handlers
+    window.addEventListener('load', resetTimer);
+    document.addEventListener('mousemove', resetTimer);
+    document.addEventListener('keypress', resetTimer);
+    document.addEventListener('click', resetTimer);
+    document.addEventListener('scroll', resetTimer);
+})();
+

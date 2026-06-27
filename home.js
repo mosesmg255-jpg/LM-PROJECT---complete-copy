@@ -39,7 +39,14 @@ const SYSTEM_SYNC_KEYS = {
 };
 
 // ── API Base ──────────────────────────────────────────────────────────────
-const API = '/api';
+// Use an explicit API base when available; if opened via file:// fallback to localhost:3000
+const API = (function(){
+  if (window.__API_BASE__) return window.__API_BASE__;
+  try {
+    if (window.location && window.location.protocol === 'file:') return 'http://127.0.0.1:3000/api';
+  } catch(e) {}
+  return '/api';
+})();
 
 async function apiCall(path, options = {}) {
   const url = `${API}/${path}`;
@@ -82,7 +89,28 @@ document.addEventListener('DOMContentLoaded', async () => {
     const dd = document.getElementById('hushedDropdownMenu');
     if (dd && !e.target.closest('.menu-dropdown')) dd.style.display = 'none';
   });
+
+  // Responsive auto-fit: scale main content to fit viewport height when needed
+  let resizeTimer = null;
+  function onResize() {
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      scaleMainContent();
+    }, 120);
+  }
+  window.addEventListener('resize', onResize);
+  // initial fit
+  scaleMainContent();
 });
+
+function scaleMainContent() {
+  try {
+    const wrapper = document.querySelector('.main-content-wrapper');
+    if (!wrapper) return;
+    wrapper.style.transform = '';
+    wrapper.style.height = '';
+  } catch (e) { console.warn('[scaleMainContent]', e.message); }
+}
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  NAVIGATION
@@ -109,6 +137,7 @@ function showSection(id) {
   if (id === 'notifications')  loadNotificationsFromDB().then(renderNotifications);
   if (id === 'loans')          renderLoansTableDashboard().then(populateLoanAssigneeDropdown);
   if (id === 'corporatePortal') loadCorporatePortal();
+  if (id === 'secretaryHub')   loadAuthorizationQueue();
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -216,9 +245,11 @@ function pushMemberNotification(message) {
 async function loadVerificationDashboard() {
   const pendingBody  = document.getElementById('pendingApprovalsTableBody');
   const approvedBody = document.getElementById('approvedMembersTableBody');
+  const deniedBody   = document.getElementById('deniedMembersTableBody');
 
-  if (pendingBody)  pendingBody.innerHTML  = '<tr><td colspan="4" style="opacity:0.6; font-style:italic; padding:10px;">Loading...</td></tr>';
-  if (approvedBody) approvedBody.innerHTML = '<tr><td colspan="3" style="opacity:0.6; font-style:italic; padding:10px;">Loading...</td></tr>';
+  if (pendingBody)  pendingBody.innerHTML  = '<tr><td colspan="6" style="opacity:0.6; font-style:italic; padding:10px;">Loading pending members...</td></tr>';
+  if (approvedBody) approvedBody.innerHTML = '<tr><td colspan="5" style="opacity:0.6; font-style:italic; padding:10px;">Loading approved members...</td></tr>';
+  if (deniedBody)   deniedBody.innerHTML   = '<tr><td colspan="4" style="opacity:0.6; font-style:italic; padding:10px;">Loading denied members...</td></tr>';
 
   try {
     const data = await apiCall('members/dashboard-pools', { method: 'GET' });
@@ -227,15 +258,23 @@ async function loadVerificationDashboard() {
     membersArray    = Array.isArray(data?.approved) ? data.approved : [];
     deniedMembers   = Array.isArray(data?.denied)   ? data.denied   : [];
 
+    // sort each pool by id descending so newest/approved entries show first
+    const compareDesc = (a, b) => Number(b.id || 0) - Number(a.id || 0);
+    pendingMembers.sort(compareDesc);
+    membersArray.sort(compareDesc);
+    deniedMembers.sort(compareDesc);
+
     // Pending table
     if (pendingBody) {
       pendingBody.innerHTML = pendingMembers.length === 0
-        ? '<tr><td colspan="4" style="opacity:0.6; font-style:italic; padding:10px;">No pending member signup requests.</td></tr>'
+        ? '<tr><td colspan="6" style="opacity:0.6; font-style:italic; padding:10px;">No pending member signup requests.</td></tr>'
         : pendingMembers.map(m => `
             <tr>
+              <td><input type="checkbox" class="pending-checkbox" value="${m.id}"></td>
               <td><code>${m.id}</code></td>
               <td><strong>${m.full_name || m.name}</strong></td>
               <td>${m.email} | ${m.phone || 'No Phone'}</td>
+              <td><span style="color:#ff9800; font-weight:600;">Pending</span></td>
               <td>
                 <div style="display:flex; gap:8px; justify-content:flex-end;">
                   <button class="action-btn" style="padding:8px 12px; min-width:90px; background:#4caf50;" onclick="handleApprovalDecision('${m.id}','approve')">✅ Approve</button>
@@ -245,15 +284,33 @@ async function loadVerificationDashboard() {
             </tr>`).join('');
     }
 
+    // Update Notification Bell for Pending
+    const badge = document.getElementById('adminAlertBadge');
+    const alertList = document.getElementById('adminAlertList');
+    if (badge && alertList) {
+        if (pendingMembers.length > 0) {
+            badge.style.display = 'block';
+            badge.innerText = pendingMembers.length;
+            alertList.innerHTML = pendingMembers.map(m => `<div style="padding: 5px; border-bottom: 1px solid #333;">New signup: <strong>${m.full_name || m.name}</strong></div>`).join('');
+        } else {
+            badge.style.display = 'none';
+            alertList.innerHTML = 'No new alerts.';
+        }
+    }
+
+    if (typeof renderAnalyticsCharts === 'function') renderAnalyticsCharts();
+
     // Approved table
     if (approvedBody) {
       approvedBody.innerHTML = membersArray.length === 0
-        ? '<tr><td colspan="3" style="opacity:0.6; font-style:italic; padding:10px;">No approved members found.</td></tr>'
+        ? '<tr><td colspan="5" style="opacity:0.6; font-style:italic; padding:10px;">No approved members found.</td></tr>'
         : membersArray.map(m => `
             <tr>
               <td><code>${m.id}</code></td>
               <td><strong>${m.full_name || m.name}</strong></td>
               <td>${m.email} | ${m.phone || 'No Phone'}</td>
+              <td><span style="color:#81c784; font-weight:600;">Approved</span></td>
+              <td style="text-align:right;"><span style="opacity:0.8; font-size:12px;">—</span></td>
             </tr>`).join('');
     }
 
@@ -266,10 +323,13 @@ async function loadVerificationDashboard() {
   } catch (err) {
     console.error('[loadVerificationDashboard]', err);
     const msg = err.message || 'Unknown error';
-    if (pendingBody)  pendingBody.innerHTML  = `<tr><td colspan="4" style="color:#ff9800; padding:10px;">Failed: ${msg}</td></tr>`;
-    if (approvedBody) approvedBody.innerHTML = `<tr><td colspan="3" style="color:#ff9800; padding:10px;">Failed: ${msg}</td></tr>`;
+    if (pendingBody)  pendingBody.innerHTML  = `<tr><td colspan="6" style="color:#ff9800; padding:10px;">Failed to load pending queue: ${msg}</td></tr>`;
+    if (approvedBody) approvedBody.innerHTML = `<tr><td colspan="5" style="color:#ff9800; padding:10px;">Failed to load approved members: ${msg}</td></tr>`;
+    if (deniedBody)   deniedBody.innerHTML   = `<tr><td colspan="4" style="color:#ff9800; padding:10px;">Failed to load denied members: ${msg}</td></tr>`;
   }
 }
+
+// removed test helper per request
 
 function renderDeniedAccounts() {
   const tbody = document.getElementById('deniedMembersTableBody');
@@ -283,6 +343,76 @@ function renderDeniedAccounts() {
           <td>${m.phone || 'No Phone'}</td>
           <td><span style="color:#f44336; font-weight:600; font-size:12px; background:rgba(244,67,54,0.1); padding:4px 8px; border-radius:4px;">Access Revoked</span></td>
         </tr>`).join('');
+}
+
+function copyTextToClipboard(text) {
+  if (!text) return Promise.reject(new Error('No text to copy'));
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    return navigator.clipboard.writeText(text);
+  }
+
+  return new Promise((resolve, reject) => {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.style.position = 'fixed';
+    textarea.style.top = '-9999px';
+    textarea.style.left = '-9999px';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+
+    try {
+      const successful = document.execCommand('copy');
+      document.body.removeChild(textarea);
+      if (successful) return resolve();
+      reject(new Error('Copy command was not successful'));
+    } catch (err) {
+      document.body.removeChild(textarea);
+      reject(err);
+    }
+  });
+}
+
+function tableToCSV(tableId) {
+  const table = document.getElementById(tableId);
+  if (!table) return '';
+
+  const rows = Array.from(table.querySelectorAll('tr'));
+  const csv = rows.map(row => {
+    const cols = Array.from(row.querySelectorAll('td, th'));
+    return cols.map(c => '"' + c.innerText.replace(/"/g, '""').trim() + '"').join(',');
+  }).join('\n');
+  return csv;
+}
+
+function exportPoolToCSV(tableId, poolName) {
+  try {
+    const csv = tableToCSV(tableId);
+    if (!csv) return alert('No data available to export.');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `${poolName}_members_${Date.now()}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  } catch (e) {
+    alert('Export failed: ' + (e.message || e));
+  }
+}
+
+async function copyPoolToClipboard(tableId, poolName) {
+  try {
+    const table = document.getElementById(tableId);
+    if (!table) return alert('No table found');
+    const rows = Array.from(table.querySelectorAll('tr'));
+    const text = rows.map(r => Array.from(r.querySelectorAll('td, th')).map(c => c.innerText.trim()).join('\t')).join('\n');
+    await copyTextToClipboard(text);
+    alert(`Copied ${rows.length} rows from ${poolName} to clipboard.`);
+  } catch (e) {
+    alert('Copy failed: ' + (e.message || e));
+  }
 }
 
 async function handleApprovalDecision(memberId, action) {
@@ -303,24 +433,28 @@ async function registerMember() {
   const full_name = document.getElementById('memberName').value.trim();
   const email     = document.getElementById('memberEmail').value.trim();
   const phone     = document.getElementById('memberPhone').value.trim();
+  const password  = document.getElementById('memberPassword').value.trim();
   const emailRe   = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
   if (!full_name)          return alert('Please enter a Full Name.');
   if (!emailRe.test(email)) return alert('Please enter a valid email address.');
+  if (!password)           return alert('Please enter a Password.');
 
-  const password = Math.random().toString(36).slice(-10);
+  const pin = Math.floor(1000 + Math.random() * 9000).toString();
+
   try {
     await apiCall('members/create', {
       method: 'POST',
-      body: JSON.stringify({ full_name, email, phone, password })
+      body: JSON.stringify({ full_name, email, phone, password, pin })
     });
     logNotification(`Registered chama member request: <strong>${full_name}</strong> (${email})`);
-    alert(`Member request submitted. Security passcode: ${password}`);
+    alert(`Member request submitted. Security PIN: ${pin}`);
     localStorage.setItem(SYSTEM_SYNC_KEYS.POOL_UPDATED, Date.now().toString());
     await loadVerificationDashboard();
-    document.getElementById('memberName').value  = '';
-    document.getElementById('memberEmail').value = '';
-    document.getElementById('memberPhone').value = '';
+    document.getElementById('memberName').value     = '';
+    document.getElementById('memberEmail').value    = '';
+    document.getElementById('memberPhone').value    = '';
+    document.getElementById('memberPassword').value = '';
   } catch (e) {
     alert(e.message || 'Unable to submit member request.');
   }
@@ -402,11 +536,15 @@ async function renderLoansTableDashboard() {
           <span>Principal Balance: KES ${parseFloat(loan.amount).toLocaleString()}</span><br>
           <span style="font-weight:bold; color:${loan.status === 'Active' ? '#ff9800' : '#4caf50'}">Status: ${loan.status}</span>
         </td>
-        <td>
-          <button class="action-btn" style="background:#4caf50; padding:4px 8px; font-size:12px;" onclick="settleLoanInstantly('${loan.id}')">Force Settle</button>
+        <td class="action-button-cell">
+          <div class="button-group">
+            <button class="action-btn small" style="background:#4caf50; min-width: 100px;" onclick="settleLoanInstantly('${loan.id}')">Force Settle</button>
+          </div>
         </td>
-        <td>
-          <button class="btn-del" style="margin:0; padding:4px 8px; font-size:12px;" onclick="dropLoanFile('${loan.id}')">Drop</button>
+        <td class="action-button-cell">
+          <div class="button-group">
+            <button class="btn-del small" onclick="dropLoanFile('${loan.id}')">🗑 Drop</button>
+          </div>
         </td>
       </tr>`).join('');
   } catch (e) {
@@ -889,11 +1027,26 @@ function renderDragAndDropAgendas() {
     }
     items.forEach(m => {
       const div = document.createElement('div');
+      div.className = 'drag-item';
       div.draggable = true;
       div.dataset.id = String(m.id);
       div.style.cssText = 'padding:8px 12px; cursor:grab; border-bottom:1px solid rgba(255,255,255,0.05); font-size:13px;';
       div.innerHTML = `<strong>${m.full_name || m.name}</strong><br><small style="opacity:0.65;">${m.email}</small>`;
-      div.addEventListener('dragstart', e => e.dataTransfer.setData('text/plain', String(m.id)));
+      div.addEventListener('dragstart', e => {
+        e.dataTransfer.setData('text/plain', String(m.id));
+        div.classList.add('dragging');
+      });
+      div.addEventListener('dragend', () => div.classList.remove('dragging'));
+      // selection for copy/paste
+      div.addEventListener('click', (ev) => {
+        if (ev.ctrlKey || ev.metaKey) {
+          div.classList.toggle('selected');
+        } else {
+          // single select
+          Array.from(el.querySelectorAll('.drag-item.selected')).forEach(x => x.classList.remove('selected'));
+          div.classList.add('selected');
+        }
+      });
       el.appendChild(div);
     });
   };
@@ -903,6 +1056,14 @@ function renderDragAndDropAgendas() {
 }
 
 function allowDrop(e) { e.preventDefault(); }
+
+function handleDragEnter(e, boxId) {
+  try { document.getElementById(boxId)?.classList.add('drop-over'); } catch(e){}
+}
+
+function handleDragLeave(e, boxId) {
+  try { document.getElementById(boxId)?.classList.remove('drop-over'); } catch(e){}
+}
 
 function handleDocumentDrop(e, targetBox) {
   e.preventDefault();
@@ -914,6 +1075,9 @@ function handleDocumentDrop(e, targetBox) {
   } else {
     governanceSuiteState.agendaAssignedMemberIds = governanceSuiteState.agendaAssignedMemberIds.filter(id => id !== memberId);
   }
+  // clean visual drop-over states
+  try { document.getElementById('documentPool')?.classList.remove('drop-over'); } catch(e){}
+  try { document.getElementById('agendaTimeline')?.classList.remove('drop-over'); } catch(e){}
   renderDragAndDropAgendas();
 }
 
@@ -925,6 +1089,104 @@ function sendEmail() {
   } else {
     alert('Please select a member from the Contact dropdown first.');
   }
+}
+
+// Copy/Paste buffer for drag items (IDs)
+const dragCopyBuffer = [];
+
+// Global keyboard handlers: Ctrl+C to copy selected drag-items, Ctrl+V to paste duplicates into pool
+document.addEventListener('keydown', async (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
+    // copy selected drag items
+    const selected = Array.from(document.querySelectorAll('.drag-item.selected'));
+    if (selected.length === 0) return;
+    const text = selected.map(s => s.innerText.trim()).join('\n');
+    try { await navigator.clipboard.writeText(text); } catch (err) {}
+    // store ids in buffer
+    dragCopyBuffer.length = 0;
+    selected.forEach(s => dragCopyBuffer.push(s.dataset.id));
+    // user feedback
+    console.info(`Copied ${dragCopyBuffer.length} items to buffer.`);
+  }
+
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
+    // paste buffer into documentPool
+    if (dragCopyBuffer.length === 0) return;
+    const pool = document.getElementById('documentPool');
+    if (!pool) return;
+    // find member objects and append visuals
+    dragCopyBuffer.forEach(id => {
+      const member = membersArray.find(m => String(m.id) === String(id));
+      if (!member) return;
+      const div = document.createElement('div');
+      div.className = 'drag-item';
+      div.draggable = true;
+      div.dataset.id = String(member.id);
+      div.innerHTML = `<strong>${member.full_name || member.name}</strong><br><small style="opacity:0.65;">${member.email}</small>`;
+      pool.appendChild(div);
+    });
+    console.info('Pasted', dragCopyBuffer.length, 'items into pool');
+  }
+});
+
+// Registry export/download/share/copy
+function buildRegistryText(memberId) {
+  if (memberId) {
+    const m = (membersArray || []).find(x => String(x.id) === String(memberId));
+    if (!m) return '';
+    const savings = Number(m.savingsAmount || 0);
+    const loan = Number(m.loanAmount || 0);
+    const cap = savings * 3;
+    return `CHAMA OFFICIAL REGISTRY\nMember: ${m.full_name || m.name}\nEmail: ${m.email}\nID: ${m.id}\nLoan Balance: KES ${loan.toFixed(2)}\nSavings: KES ${savings.toFixed(2)}\n3x Cap: KES ${cap.toFixed(2)}\nStatus: ${loan <= cap ? 'COMPLIANT' : 'OVER LIMIT'}`;
+  }
+
+  const header = ['id','full_name','email','phone','status'].join(',');
+  const rows = (membersArray || []).map(m => [m.id, (m.full_name||m.name), (m.email||''), (m.phone||''), (m.status||'')].map(c => '"'+String(c).replace(/"/g,'""')+'"').join(','));
+  return [header, ...rows].join('\n');
+}
+
+function downloadRegistry() {
+  try {
+    const sel = document.getElementById('complianceMemberSelect');
+    const selId = sel?.value || '';
+    const txt = buildRegistryText(selId || undefined);
+    if (!txt) return alert('No registry data available');
+    const blob = new Blob([txt], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `chama_registry_${Date.now()}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  } catch (e) { alert('Download failed: ' + (e.message || e)); }
+}
+
+async function shareRegistry() {
+  try {
+    const sel = document.getElementById('complianceMemberSelect');
+    const selId = sel?.value || '';
+    const txt = buildRegistryText(selId || undefined);
+    if (!txt) return alert('No registry data to share');
+    if (navigator.share) {
+      const file = new File([txt], `chama_registry_${Date.now()}.csv`, { type: 'text/csv' });
+      await navigator.share({ files: [file], title: 'Chama Registry', text: 'Chama registry export' });
+      return;
+    }
+    // fallback: download
+    downloadRegistry();
+  } catch (e) { alert('Share failed: ' + (e.message || e)); }
+}
+
+function copyRegistryToClipboard() {
+  try {
+    const sel = document.getElementById('complianceMemberSelect');
+    const selId = sel?.value || '';
+    const txt = buildRegistryText(selId || undefined);
+    if (!txt) return alert('No registry data');
+    copyTextToClipboard(txt)
+      .then(() => alert('Registry copied to clipboard.'))
+      .catch(err => alert('Copy failed: ' + (err.message || err)));
+  } catch (e) { alert('Copy failed: ' + (e.message || e)); }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1060,7 +1322,7 @@ function changeFontSize() {
 }
 
 const THEMES = {
-  gradient:    { '--bg-base': '#0a0e1a',  '--text-main': '#e8eaf6' },
+  gradient:    { '--bg-base': 'transparent',  '--text-main': '#e8eaf6' },
   light:       { '--bg-base': '#ffffff',  '--text-main': '#222222' },
   dark:        { '--bg-base': '#121212',  '--text-main': '#f5f5f5' },
   emerald:     { '--bg-base': '#0b2914',  '--text-main': '#e8f5e9' },
@@ -2780,3 +3042,247 @@ function renderAssetChart(data) {
     }).join('');
   }
 }
+
+
+/* ==========================================
+   DATA EXPORT MODULE
+   ========================================== */
+function exportTableToCSV(tableId, filename) {
+    const table = document.getElementById(tableId);
+    if (!table) return;
+    let csv = [];
+    const rows = table.querySelectorAll('tr');
+    for (let i = 0; i < rows.length; i++) {
+        const row = [], cols = rows[i].querySelectorAll('td, th');
+        for (let j = 0; j < cols.length; j++) row.push('"' + cols[j].innerText.replace(/"/g, '""') + '"');
+        csv.push(row.join(','));
+    }
+    const csvFile = new Blob([csv.join('\n')], {type: 'text/csv'});
+    const downloadLink = document.createElement('a');
+    downloadLink.download = filename;
+    downloadLink.href = window.URL.createObjectURL(csvFile);
+    downloadLink.style.display = 'none';
+    document.body.appendChild(downloadLink);
+    downloadLink.click();
+    document.body.removeChild(downloadLink);
+}
+
+/* ==========================================
+   ADMIN ANALYTICS CHART
+   ========================================== */
+let adminChartInstance = null;
+function renderAnalyticsCharts() {
+    const canvas = document.getElementById('adminAnalyticsChart');
+    if (!canvas) return;
+    const pending = Array.isArray(pendingMembers) ? pendingMembers.length : 0;
+    const approved = Array.isArray(membersArray) ? membersArray.length : 0;
+    const denied = Array.isArray(deniedMembers) ? deniedMembers.length : 0;
+    
+    const ctx = canvas.getContext('2d');
+    if (adminChartInstance) adminChartInstance.destroy();
+    
+    adminChartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: ['Approved', 'Pending', 'Denied'],
+            datasets: [{
+                label: 'Member Status Distribution',
+                data: [approved, pending, denied],
+                backgroundColor: ['#4caf50', '#00e0ff', '#f44336'],
+                borderWidth: 1
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: { y: { beginAtZero: true, ticks: { color: '#ccc' } }, x: { ticks: { color: '#ccc' } } },
+            plugins: { legend: { labels: { color: '#fff' } } }
+        }
+    });
+}
+
+
+
+/* ==========================================
+   BULK APPROVE MEMBERS
+   ========================================== */
+async function bulkApproveMembers() {
+    const boxes = document.querySelectorAll('.pending-checkbox:checked');
+    if (boxes.length === 0) {
+        alert('No pending members selected.');
+        return;
+    }
+    if (!confirm('Approve ' + boxes.length + ' members?')) return;
+    for (let box of boxes) {
+        try {
+            await apiCall('members/process-approval', {
+                method: 'POST',
+                body: JSON.stringify({ id: box.value, action: 'approve' })
+            });
+        } catch(e) { console.error('Failed to approve member', box.value, e); }
+    }
+    await loadVerificationDashboard();
+}
+
+
+/* ==========================================================================
+ * AUTHORIZATION & RECONCILIATION QUEUE MODULE
+ * ==========================================================================
+ */
+
+async function loadAuthorizationQueue() {
+  // ------ CONTRIBUTIONS ------
+  const contribLoading = document.getElementById('contributionsQueueLoading');
+  const contribTable   = document.getElementById('contributionsQueueTable');
+  const contribBody    = document.getElementById('contributionsQueueBody');
+  const contribEmpty   = document.getElementById('contributionsQueueEmpty');
+
+  if (contribLoading) contribLoading.style.display = 'block';
+  if (contribTable)   contribTable.style.display   = 'none';
+  if (contribEmpty)   contribEmpty.style.display   = 'none';
+
+  try {
+    const contributions = await apiCall('contributions/all', { method: 'GET' });
+    if (contribLoading) contribLoading.style.display = 'none';
+
+    if (!contributions || contributions.length === 0) {
+      if (contribEmpty) contribEmpty.style.display = 'block';
+    } else {
+      if (contribTable) contribTable.style.display = 'table';
+      if (contribBody) {
+        contribBody.innerHTML = contributions.map(c => {
+          const isPending = c.status === 'Pending Head Treasurer Reconciliation';
+          const statusColor = c.status === 'Reconciled' ? '#4caf50' : c.status === 'Rejected' ? '#f44336' : '#fbbf24';
+          const receiptLink = c.receipt_url
+            ? `<a href="${c.receipt_url}" target="_blank" style="color:#00e0ff; font-size:12px;">View</a>`
+            : '<span style="color:#555; font-size:12px;">None</span>';
+          const actionBtns = isPending
+            ? `<div style="display:flex; gap:5px;">
+                 <button class="action-btn" style="padding:4px 8px; font-size:11px; background:#4caf50;" onclick="reconcileContribution(${c.id},'approve')">?</button>
+                 <button class="btn-del"    style="padding:4px 8px; font-size:11px;" onclick="reconcileContribution(${c.id},'reject')">?</button>
+               </div>`
+            : `<span style="font-size:11px; color:${statusColor};">${c.status}</span>`;
+
+          return `<tr style="border-bottom:1px solid #222; font-size:13px;">
+            <td style="padding:8px 6px;"><code>#${c.id}</code></td>
+            <td style="padding:8px 6px;">${c.member_name}</td>
+            <td style="padding:8px 6px; font-weight:bold;">Ksh ${parseFloat(c.amount).toLocaleString(undefined,{minimumFractionDigits:2})}</td>
+            <td style="padding:8px 6px;">${c.payment_method}</td>
+            <td style="padding:8px 6px;">${receiptLink}</td>
+            <td style="padding:8px 6px;"><span style="color:${statusColor}; font-size:11px;">${c.status}</span></td>
+            <td style="padding:8px 6px;">${actionBtns}</td>
+          </tr>`;
+        }).join('');
+      }
+    }
+  } catch (e) {
+    if (contribLoading) contribLoading.innerHTML = '<span style="color:#f44336;">Failed to load contributions.</span>';
+    console.error('[loadAuthorizationQueue] contributions error:', e);
+  }
+
+  // ------ EXPENSE CLAIMS ------
+  const expLoading = document.getElementById('expensesQueueLoading');
+  const expTable   = document.getElementById('expensesQueueTable');
+  const expBody    = document.getElementById('expensesQueueBody');
+  const expEmpty   = document.getElementById('expensesQueueEmpty');
+
+  if (expLoading) expLoading.style.display = 'block';
+  if (expTable)   expTable.style.display   = 'none';
+  if (expEmpty)   expEmpty.style.display   = 'none';
+
+  try {
+    const expenses = await apiCall('expenses/all', { method: 'GET' });
+    if (expLoading) expLoading.style.display = 'none';
+
+    if (!expenses || expenses.length === 0) {
+      if (expEmpty) expEmpty.style.display = 'block';
+    } else {
+      if (expTable) expTable.style.display = 'table';
+      if (expBody) {
+        expBody.innerHTML = expenses.map(e => {
+          const isPending = e.status === 'Pending Authorization';
+          const statusColor = e.status === 'Authorized' ? '#4caf50' : e.status === 'Rejected' ? '#f44336' : '#fbbf24';
+          const receiptLink = e.receipt_url
+            ? `<a href="${e.receipt_url}" target="_blank" style="color:#00e0ff; font-size:12px;">View</a>`
+            : '<span style="color:#555;">�</span>';
+          const actionBtns = isPending
+            ? `<div style="display:flex; gap:5px;">
+                 <button class="action-btn" style="padding:4px 8px; font-size:11px; background:#4caf50;" onclick="authorizeExpense(${e.id},'approve')">?</button>
+                 <button class="btn-del"    style="padding:4px 8px; font-size:11px;" onclick="authorizeExpense(${e.id},'reject')">?</button>
+               </div>`
+            : `<span style="font-size:11px; color:${statusColor};">${e.status}</span>`;
+
+          return `<tr style="border-bottom:1px solid #222; font-size:13px;">
+            <td style="padding:8px 6px;"><code>#${e.id}</code></td>
+            <td style="padding:8px 6px;">${e.category}</td>
+            <td style="padding:8px 6px; font-weight:bold;">Ksh ${parseFloat(e.amount).toLocaleString(undefined,{minimumFractionDigits:2})}</td>
+            <td style="padding:8px 6px;">${receiptLink}</td>
+            <td style="padding:8px 6px;"><span style="color:${statusColor}; font-size:11px;">${e.status}</span></td>
+            <td style="padding:8px 6px;">${actionBtns}</td>
+          </tr>`;
+        }).join('');
+      }
+    }
+  } catch (e) {
+    if (expLoading) expLoading.innerHTML = '<span style="color:#f44336;">Failed to load expense claims.</span>';
+    console.error('[loadAuthorizationQueue] expenses error:', e);
+  }
+}
+
+async function reconcileContribution(id, action) {
+  const label = action === 'approve' ? 'Reconcile (Approve)' : 'Reject';
+  if (!confirm(`${label} Contribution #${id}?`)) return;
+  try {
+    await apiCall('contributions/reconcile', {
+      method: 'POST',
+      body: JSON.stringify({ id, action })
+    });
+    await logNotification(`Contribution #${id} has been ${action === 'approve' ? 'Reconciled' : 'Rejected'} by Head Treasurer.`);
+    loadAuthorizationQueue();
+  } catch (e) {
+    alert('Action failed: ' + e.message);
+  }
+}
+
+async function authorizeExpense(id, action) {
+  const label = action === 'approve' ? 'Authorize' : 'Reject';
+  if (!confirm(`${label} Expense Claim #${id}?`)) return;
+  try {
+    await apiCall('expenses/authorize', {
+      method: 'POST',
+      body: JSON.stringify({ id, action })
+    });
+    await logNotification(`Expense Claim #${id} has been ${action === 'approve' ? 'Authorized' : 'Rejected'} by Head Treasurer.`);
+    loadAuthorizationQueue();
+  } catch (e) {
+    alert('Action failed: ' + e.message);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  SESSION TIMEOUT (5 MINUTES INACTIVITY)
+// ═══════════════════════════════════════════════════════════════════════════
+(function() {
+    let inactivityTimer;
+    const TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
+
+    function resetTimer() {
+        clearTimeout(inactivityTimer);
+        inactivityTimer = setTimeout(logoutDueToInactivity, TIMEOUT_MS);
+    }
+
+    function logoutDueToInactivity() {
+        alert("Session expired due to inactivity. You will be logged out securely.");
+        localStorage.clear();
+        sessionStorage.clear();
+        window.location.href = 'login.html';
+    }
+
+    // Use addEventListener to avoid overwriting existing handlers
+    window.addEventListener('load', resetTimer);
+    document.addEventListener('mousemove', resetTimer);
+    document.addEventListener('keypress', resetTimer);
+    document.addEventListener('click', resetTimer);
+    document.addEventListener('scroll', resetTimer);
+})();
+

@@ -2,6 +2,7 @@
 <html lang="en">
 
 <head>
+  <script src="utils/security.js"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Member Portal | Loan & Money Hub</title>
@@ -50,9 +51,15 @@
                 <span>MONEY<span>HUB</span></span>
             </div>
         </div>
-        <div class="header-right">
-            <div class="user-profile-badge" id="userBadge" style="display: none;">
-                <i class="fas fa-user-circle"></i>
+        <div class="header-right" style="display: flex; align-items: center; gap: 10px;">
+            <button class="action-btn" style="background: #4caf50; padding: 6px 12px; font-size: 13px; margin: 0; border-radius: 8px; border: none; color: white; font-weight: 500; cursor: pointer; transition: all 0.3s ease;" onclick="openPaymentModal()" onmouseover="this.style.background='#45a049'; this.style.boxShadow='0 4px 8px rgba(76,175,80,0.3)'; this.style.transform='translateY(-2px)';" onmouseout="this.style.background='#4caf50'; this.style.boxShadow='none'; this.style.transform='translateY(0)';">+ Record Member Payment</button>
+            <button class="action-btn" style="background: #0077ff; padding: 6px 12px; font-size: 13px; margin: 0; border-radius: 8px; border: none; color: white; font-weight: 500; cursor: pointer; transition: all 0.3s ease;" onclick="openExpenseModal()" onmouseover="this.style.background='#0066cc'; this.style.boxShadow='0 4px 8px rgba(0,119,255,0.3)'; this.style.transform='translateY(-2px)';" onmouseout="this.style.background='#0077ff'; this.style.boxShadow='none'; this.style.transform='translateY(0)';">+ Submit Expense Claim</button>
+            <!-- Dark Mode Toggle -->
+            <button class="hamburger-btn" id="themeToggleBtn" title="Toggle Dark/Light Mode" onclick="toggleMemberTheme()" style="margin-left: 10px; border-radius: 8px; transition: all 0.3s ease;">
+                <i class="fas fa-moon" id="themeIcon"></i>
+            </button>
+            <div class="user-profile-badge" id="userBadge" style="display: none; margin-left: 10px;">
+                <i class="fas fa-user-circle text-primary"></i>
                 <span id="badgeUsername">Member</span>
             </div>
         </div>
@@ -106,7 +113,10 @@
                             </div>
                             <div class="form-group">
                                 <label for="loginPassword">Password</label>
-                                <input type="password" id="loginPassword" name="password" autocomplete="current-password" required placeholder="••••••••">
+                                <div style="position: relative;">
+                                    <input type="password" id="loginPassword" name="password" autocomplete="new-password" required placeholder="••••••••" style="width: 100%; box-sizing: border-box; padding-right: 40px;">
+                                    <i class="fas fa-eye" style="position:absolute; right:12px; top:12px; color:#aaa; cursor:pointer;" onclick="const loginPwd = document.getElementById('loginPassword'); if(loginPwd.type==='password'){loginPwd.type='text'; this.className='fas fa-eye-slash';}else{loginPwd.type='password'; this.className='fas fa-eye';}"></i>
+                                </div>
                             </div>
                             <button type="submit" class="btn btn-primary btn-block">Verify & Open Session</button>
                             <div style="text-align: center; margin-top: 15px;">
@@ -132,7 +142,18 @@
                             </div>
                             <div class="form-group">
                                 <label for="regPassword">Security Password</label>
-                                <input type="password" id="regPassword" required placeholder="Create secure password">
+                                <div style="position: relative;">
+                                    <input type="password" id="regPassword" autocomplete="new-password" required placeholder="Create secure password" style="width: 100%; box-sizing: border-box; padding-right: 40px;">
+                                    <i class="fas fa-eye" style="position:absolute; right:12px; top:12px; color:#aaa; cursor:pointer;" onclick="const regPwd = document.getElementById('regPassword'); if(regPwd.type==='password'){regPwd.type='text'; this.className='fas fa-eye-slash';}else{regPwd.type='password'; this.className='fas fa-eye';}"></i>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label for="regPin">4-Digit Security PIN (For Transactions)</label>
+                                <div style="position: relative;">
+                                    <input type="password" id="regPin" autocomplete="new-password" required maxlength="4" pattern="[0-9]{4}" placeholder="e.g. 1234" style="width: 100%; box-sizing: border-box; padding-right: 40px;">
+                                    <i class="fas fa-eye" style="position:absolute; right:12px; top:12px; color:#aaa; cursor:pointer;" onclick="const pinField = document.getElementById('regPin'); if(pinField.type==='password'){pinField.type='text'; this.className='fas fa-eye-slash';}else{pinField.type='password'; this.className='fas fa-eye';}"></i>
+                                </div>
+                                <small style="color:#aaa;">You will need this PIN to request loans or make payments.</small>
                             </div>
                             <button type="submit" class="btn btn-success btn-block">Submit Membership File</button>
                         </form>
@@ -174,7 +195,10 @@
                             <form onsubmit="submitAIVerifiedRecovery(event)">
                                 <div class="form-group">
                                     <label for="recoveryNewPassword">Create New Secure Password</label>
-                                    <input type="password" id="recoveryNewPassword" required placeholder="Enter new password">
+                                    <div style="position: relative;">
+                                        <input type="password" id="recoveryNewPassword" autocomplete="new-password" required placeholder="Enter new password" style="width: 100%; box-sizing: border-box; padding-right: 40px;">
+                                        <i class="fas fa-eye" style="position:absolute; right:12px; top:12px; color:#aaa; cursor:pointer;" onclick="const memberRecPwd = document.getElementById('recoveryNewPassword'); if(memberRecPwd.type==='password'){memberRecPwd.type='text'; this.className='fas fa-eye-slash';}else{memberRecPwd.type='password'; this.className='fas fa-eye';}"></i>
+                                    </div>
                                 </div>
                                 <button type="submit" class="btn btn-success btn-block">Update Password</button>
                             </form>
@@ -234,6 +258,18 @@
                     </div>
                 </div>
 
+                <!-- Repayment Progress Bar -->
+                <div class="progress-panel" style="background: var(--bg-dark-panel); border: 1px solid var(--bg-dark-accent); border-radius: 12px; padding: 20px; margin-bottom: 25px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                        <h3 style="margin: 0;">Repayment Progress</h3>
+                        <span id="repaymentProgressText" style="font-weight: bold; color: var(--primary);">0% Paid Off</span>
+                    </div>
+                    <div style="width: 100%; background: #222; border-radius: 10px; height: 16px; overflow: hidden; border: 1px solid #333;">
+                        <div id="repaymentProgressBar" style="width: 0%; height: 100%; background: linear-gradient(90deg, #f44336, #4caf50); transition: width 0.8s ease;"></div>
+                    </div>
+                    <p style="font-size: 13px; color: #888; margin-top: 10px;">Progress is based on total loans taken versus total amount successfully repaid.</p>
+                </div>
+
                 <div class="dashboard-double-column">
                     <div class="panel-card">
                         <h3><i class="fas fa-bell text-orange"></i> Live System Updates</h3>
@@ -244,16 +280,25 @@
 
                     <div class="panel-card">
                         <h3><i class="fas fa-comments text-primary"></i> Internal Communications</h3>
-                        <div class="chat-outer-box">
-                            <div class="chat-history-window" id="chatWindow">
-                                <div class="chat-bubble system">Welcome to the encrypted room. All communications are
-                                    private.</div>
+                        <div class="chat-outer-box" style="min-height: 400px;">
+                            <div class="chat-header">
+                                <span>Admin WhatsApp Contact</span>
+                                <small id="adminContactHint">Loading admin details...</small>
                             </div>
-                            <form id="chatForm" onsubmit="dispatchChatMessage(event)" class="chat-input-row">
-                                <input type="text" id="chatMessageInput" placeholder="Type community message..."
-                                    required autocomplete="off">
-                                <button type="submit" class="btn btn-primary"><i
-                                        class="fas fa-paper-plane"></i></button>
+                            <div class="chat-history-window" id="chatWindow" style="display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 20px;">
+                                <div style="font-size: 48px; margin-bottom: 15px;">📱</div>
+                                <div id="adminDetailsDisplay" style="width: 100%;">
+                                    <p style="color: #94a3b8; margin-bottom: 10px;">Admin Contact Information</p>
+                                    <div style="background: rgba(56, 189, 248, 0.1); padding: 15px; border-radius: 8px; border: 1px solid #38bdf8; margin: 10px 0;">
+                                        <p style="margin: 5px 0;"><strong>Name:</strong> <span id="adminNameDisplay">Loading...</span></p>
+                                        <p style="margin: 5px 0;"><strong>Phone:</strong> <span id="adminPhoneDisplay">Loading...</span></p>
+                                        <p style="margin: 5px 0;"><strong>Email:</strong> <span id="adminEmailDisplay">Loading...</span></p>
+                                    </div>
+                                </div>
+                            </div>
+                            <form id="chatForm" onsubmit="openWhatsAppChatWithAdmin(event)" style="display:flex; gap:8px; padding:12px; border-top: 1px solid #333;">
+                                <input id="chatMessageInput" type="text" placeholder="Type message to send to admin..." style="flex:1; padding:8px; border-radius:6px; border:1px solid #444; background:var(--bg-dark-panel); color:inherit;">
+                                <button type="submit" class="chat-send-btn" style="padding:8px 12px; border-radius:6px; background:#25D366; color:#fff; font-weight:bold; cursor:pointer;">Open WhatsApp Web</button>
                             </form>
                         </div>
                     </div>
@@ -397,6 +442,94 @@
             emailjs.init({ publicKey: "TlH6osvAnSZ29aZ0W" });
         })();
     </script>
+    <!-- Background Decoration -->
+    <div class="bg-shape shape1"></div>
+    <div class="bg-shape shape2"></div>
+
+    <!-- Security PIN Modal -->
+    <div id="securityPinModal" class="auth-wrapper" style="display: none; position: fixed; inset: 0; z-index: 99999; background: rgba(0,0,0,0.85); align-items: center; justify-content: center; backdrop-filter: blur(10px);">
+        <div class="auth-card" style="max-width: 350px; text-align: center;">
+            <i class="fas fa-shield-alt" style="font-size: 3rem; color: #f44336; margin-bottom: 20px;"></i>
+            <h3>Transaction Security</h3>
+            <p style="color: #aaa; font-size: 14px; margin-bottom: 20px;">Please enter your 4-digit Security PIN to verify this financial request.</p>
+            <input type="password" id="transactionPinInput" autocomplete="new-password" maxlength="4" pattern="[0-9]{4}" placeholder="••••" style="text-align: center; font-size: 24px; letter-spacing: 8px; margin-bottom: 20px;">
+            <div style="display: flex; gap: 10px;">
+                <button type="button" class="btn btn-secondary btn-block" onclick="cancelTransactionPin()">Cancel</button>
+                <button type="button" class="btn btn-primary btn-block" onclick="confirmTransactionPin()">Verify</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Payment Entry Modal -->
+    <div id="paymentModal" class="auth-wrapper" style="display: none; position: fixed; inset: 0; z-index: 99999; background: rgba(0,0,0,0.85); align-items: center; justify-content: center; backdrop-filter: blur(10px);">
+        <div class="auth-card" style="max-width: 450px;">
+            <h3 style="margin-top: 0;">Manual Dues & Contribution Entry</h3>
+            <form id="paymentForm" onsubmit="submitPayment(event)" enctype="multipart/form-data">
+                <div class="form-group" style="position: relative;">
+                    <label>Member Search (Predictive)</label>
+                    <input type="text" id="paymentMemberSearch" placeholder="Type name..." oninput="filterMemberSearch(this.value)" autocomplete="off">
+                    <input type="hidden" id="paymentMemberId" required>
+                    <div id="memberSearchDropdown" style="display: none; position: absolute; top: 100%; left: 0; right: 0; background: var(--bg-dark-panel); border: 1px solid var(--bg-dark-accent); max-height: 150px; overflow-y: auto; z-index: 1000;"></div>
+                </div>
+                <div class="form-group">
+                    <label>Amount (Numeric > 0)</label>
+                    <input type="number" id="paymentAmount" step="0.01" min="0.01" required>
+                </div>
+                <div class="form-group">
+                    <label>Payment Method</label>
+                    <select id="paymentMethod" required>
+                        <option value="">-- Select Method --</option>
+                        <option value="Cash">Cash</option>
+                        <option value="Bank Transfer">Bank Transfer</option>
+                        <option value="Cheque">Cheque</option>
+                        <option value="Digital Wallet">Digital Wallet</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Receipt File (Optional, .pdf, .jpeg, .png)</label>
+                    <input type="file" id="paymentReceipt" accept=".pdf, .jpeg, .jpg, .png">
+                </div>
+                <div style="display: flex; gap: 10px; margin-top: 20px;">
+                    <button type="button" class="btn btn-secondary btn-block" onclick="document.getElementById('paymentModal').style.display='none'">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-block">Submit</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Expense Claim Modal -->
+    <div id="expenseModal" class="auth-wrapper" style="display: none; position: fixed; inset: 0; z-index: 99999; background: rgba(0,0,0,0.85); align-items: center; justify-content: center; backdrop-filter: blur(10px);">
+        <div class="auth-card" style="max-width: 450px;">
+            <h3 style="margin-top: 0;">New Expense Voucher Submission</h3>
+            <form id="expenseForm" onsubmit="submitExpense(event)" enctype="multipart/form-data">
+                <div class="form-group">
+                    <label>Category/Line Item</label>
+                    <select id="expenseCategory" required>
+                        <option value="">-- Select Category --</option>
+                        <option value="Office Supplies">Office Supplies</option>
+                        <option value="Event Logistics">Event Logistics</option>
+                        <option value="Travel">Travel</option>
+                        <option value="Refreshments">Refreshments</option>
+                        <option value="Other Operations">Other Operations</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Amount (Numeric)</label>
+                    <input type="number" id="expenseAmount" step="0.01" min="0.01" required>
+                </div>
+                <div class="form-group">
+                    <label>Receipt File (MANDATORY, Max 10MB)</label>
+                    <input type="file" id="expenseReceipt" required accept="*/*" onchange="validateExpenseReceipt(this)">
+                </div>
+                <div style="display: flex; gap: 10px; margin-top: 20px;">
+                    <button type="button" class="btn btn-secondary btn-block" onclick="document.getElementById('expenseModal').style.display='none'">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-block">Submit</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- JS Inclusions -->
     <script src="member.js"></script>
 </body>
 

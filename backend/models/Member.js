@@ -23,6 +23,7 @@ module.exports = (sequelize) =>
         defaultValue: 'pending',
         index: true
       },
+      transaction_pin: { type: DataTypes.STRING(255), allowNull: true },
       approved: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
 
       created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW }
