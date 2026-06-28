@@ -45,20 +45,14 @@ function toggleMemberTheme() {
 document.addEventListener("DOMContentLoaded", () => {
     // Check if session timed out and persist the timeout gate across refreshes
     const sessionTimedOut = localStorage.getItem('sessionTimedOut') === 'true';
-    const timeoutTime = parseInt(localStorage.getItem('sessionTimeoutTime') || '0');
+    const timeoutTime = parseInt(localStorage.getItem('sessionTimeoutTime') || '0', 10);
     const now = Date.now();
-    const TIMEOUT_GATE_DURATION = 30 * 60 * 1000; // Keep gate active for 30 minutes
-    
+    const TIMEOUT_GATE_DURATION = 24 * 60 * 60 * 1000; // Keep gate active for 24 hours
+
     if (sessionTimedOut && (now - timeoutTime) < TIMEOUT_GATE_DURATION) {
-        // Session timed out and gate is still valid - show it
-        const gate = document.getElementById('authBlurGate');
-        if (gate) {
-            showSessionTimeoutGate();
-        }
-        // Don't proceed with normal initialization
+        showSessionTimeoutGate();
         return;
     } else if (sessionTimedOut && (now - timeoutTime) >= TIMEOUT_GATE_DURATION) {
-        // Timeout gate expired, clear the flag
         localStorage.removeItem('sessionTimedOut');
         localStorage.removeItem('sessionTimeoutTime');
     }
@@ -72,29 +66,49 @@ document.addEventListener("DOMContentLoaded", () => {
         const icon = document.getElementById('themeIcon');
         if (icon) icon.className = 'fas fa-sun'; // default icon since base is dark
     }
-    // Check if blur effect is disabled locally (member logged in)
-    if (localStorage.getItem("disableBlurEffect") === "true") {
-        const gate = document.getElementById("authBlurGate");
+
+    const gate = document.getElementById('authBlurGate');
+    const savedDisableBlur = localStorage.getItem('disableBlurEffect') === 'true';
+    const isLoggedIn = CURRENT_SESSION && savedDisableBlur;
+
+    function removeAuthGate() {
         if (gate) {
-            gate.style.display = "none";
+            gate.style.display = 'none';
             gate.remove();
         }
-    } else {
-        // If not logged in locally, check if admin globally blocked it
-        fetch('/api/settings/blur').then(res => res.json()).then(data => {
-            if (data.blurEnabled === false) {
-                const gate = document.getElementById("authBlurGate");
-                if (gate) {
-                    gate.style.display = "none";
-                    gate.remove();
-                }
-            }
-        }).catch(err => console.error(err));
     }
 
-    // Initialize session timeout (5 minutes) with logout redirect
+    function showAuthGate() {
+        if (gate) {
+            gate.style.display = 'flex';
+        }
+    }
+
+    if (isLoggedIn) {
+        removeAuthGate();
+    } else {
+        showAuthGate();
+    }
+
+    if (!isLoggedIn) {
+        fetch('/api/settings/blur')
+            .then(res => res.json())
+            .then(data => {
+                if (data.blurEnabled === false) {
+                    removeAuthGate();
+                } else {
+                    showAuthGate();
+                }
+            })
+            .catch(err => {
+                console.error('Blur status fetch failed, preserving member gate:', err);
+                showAuthGate();
+            });
+    }
+
+    // Initialize session timeout (10 minutes) with logout redirect
     if (typeof initSessionTimeout === 'function') {
-        initSessionTimeout({ timeoutMinutes: 5, onTimeout: logoutMember });
+        initSessionTimeout({ timeoutMinutes: 10, onTimeout: logoutMember });
     }
     initializeNavigationEngine();
     synchronizeNotificationStreams();
@@ -115,7 +129,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // Listen across tab domains for real-time administrative approvals from home.html
     window.addEventListener('storage', (e) => {
-        if (e.key === STORAGE_KEYS.SESSION || e.key === STORAGE_KEYS.MEMBERS_POOL || e.key === 'loans' || e.key === 'repayments' || e.key === 'disableBlurEffect') {
+        if (e.key === STORAGE_KEYS.SESSION || e.key === STORAGE_KEYS.MEMBERS_POOL || e.key === 'loans' || e.key === 'repayments' || e.key === 'disableBlurEffect' || e.key === STORAGE_KEYS.NOTIFICATIONS || e.key === 'memberNotificationsTrigger') {
             if (e.key === 'disableBlurEffect' && e.newValue === 'true') {
                 const gate = document.getElementById("authBlurGate");
                 if (gate) {
@@ -124,6 +138,9 @@ document.addEventListener("DOMContentLoaded", () => {
                 }
             }
             refreshStateSync();
+            if (e.key === STORAGE_KEYS.NOTIFICATIONS || e.key === 'memberNotificationsTrigger') {
+                synchronizeNotificationStreams();
+            }
         }
     });
 });
@@ -230,6 +247,8 @@ async function handleMemberLogin(event) {
 
         postSystemLogToAdmin(`Access notification: ${member.full_name || member.name} initiated session login handshake.`, 'security');
         localStorage.setItem('disableBlurEffect', 'true');
+        localStorage.removeItem('sessionTimedOut');
+        localStorage.removeItem('sessionTimeoutTime');
         await refreshStateSync();
         await loadAdminPhoneNumber();
         alert("Authentication successful. Welcome back!");
@@ -715,21 +734,41 @@ function synchronizeNotificationStreams() {
     const feed = document.getElementById("memberNotificationFeed");
     if (!feed) return;
 
-    const globalLogs = JSON.parse(localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS)) || [];
-    const allowedTypes = ['meeting', 'loan'];
-    const filtered = globalLogs.filter(log => allowedTypes.includes(log.type));
+    let globalLogs = [];
+    try {
+        globalLogs = JSON.parse(localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS));
+        if (!Array.isArray(globalLogs)) globalLogs = [];
+    } catch (e) {
+        globalLogs = [];
+    }
+
+    const allowedTypes = ['meeting', 'loan', 'system', 'approval'];
+    const currentMemberId = CURRENT_SESSION ? String(CURRENT_SESSION.id) : null;
+
+    const filtered = globalLogs.filter(log => {
+        const matchesType = allowedTypes.includes(log.type);
+        const matchesMember = !log.memberId || log.memberId === 'all' || (currentMemberId && String(log.memberId) === currentMemberId);
+        return matchesType && matchesMember;
+    });
 
     if (filtered.length === 0) {
         feed.innerHTML = `<div class="text-muted" style="text-align:center; padding-top:2rem;">No isolated membership updates present inside stream.</div>`;
         return;
     }
 
-    feed.innerHTML = filtered.reverse().map(log => `
-        <div class="notification-item ${log.type}">
-            <p><i class="${log.type === 'meeting' ? 'fas fa-video text-purple' : 'fas fa-money-bill-wave text-success'}"></i> ${log.message}</p>
-            <span class="notification-time">${log.timestamp || 'Live Trace'}</span>
-        </div>
-    `).join('');
+    feed.innerHTML = filtered.map(log => {
+        let iconClass = 'fas fa-info-circle text-info';
+        if (log.type === 'meeting') iconClass = 'fas fa-video text-purple';
+        else if (log.type === 'loan') iconClass = 'fas fa-money-bill-wave text-success';
+        else if (log.type === 'approval') iconClass = 'fas fa-user-check text-orange';
+
+        return `
+            <div class="notification-item ${log.type || 'system'}">
+                <p><i class="${iconClass}"></i> ${log.message}</p>
+                <span class="notification-time">${log.timestamp || 'Live Trace'}</span>
+            </div>
+        `;
+    }).join('');
 }
 
 /**
@@ -924,13 +963,17 @@ function triggerLeaveGroup() {
 
 function postNotificationToChannels(msg, type) {
     let globalLogs = JSON.parse(localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS)) || [];
-    globalLogs.push({
+    if (!Array.isArray(globalLogs)) globalLogs = [];
+    globalLogs.unshift({
         id: 'SYS-' + Date.now(),
         message: msg,
         type: type,
+        memberId: CURRENT_SESSION ? CURRENT_SESSION.id : 'all',
         timestamp: new Date().toLocaleTimeString()
     });
     localStorage.setItem(STORAGE_KEYS.NOTIFICATIONS, JSON.stringify(globalLogs));
+    // Trigger notification sync in other tabs
+    localStorage.setItem('memberNotificationsTrigger', Date.now().toString());
     synchronizeNotificationStreams();
 }
 

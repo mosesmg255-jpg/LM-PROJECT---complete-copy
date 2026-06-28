@@ -621,6 +621,8 @@ hr {
 
 .notification-item.meeting { border-left-color: var(--purple); }
 .notification-item.loan { border-left-color: var(--success); }
+.notification-item.system { border-left-color: var(--primary); }
+.notification-item.approval { border-left-color: var(--warning); }
 
 .notification-time {
     display: block;

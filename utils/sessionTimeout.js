@@ -3,7 +3,7 @@
 // Tracks user activity (mouse, keyboard, touch) and triggers a callback after inactivity.
 
 (function () {
-  const DEFAULT_TIMEOUT_MINUTES = 5; // Changed to 5 minutes for inactivity
+  const DEFAULT_TIMEOUT_MINUTES = 10; // 10 minutes inactive session timeout
 
   function initSessionTimeout(options) {
     const timeoutMinutes = options && typeof options.timeoutMinutes === 'number' ? options.timeoutMinutes : DEFAULT_TIMEOUT_MINUTES;
@@ -13,9 +13,15 @@
 
     function resetTimer() {
       if (timeoutHandle) clearTimeout(timeoutHandle);
-      // Store last activity time
       localStorage.setItem('lastActivityTime', Date.now().toString());
       timeoutHandle = setTimeout(onTimeout, timeoutMs);
+    }
+
+    const storedLastActivity = parseInt(localStorage.getItem('lastActivityTime') || '0', 10);
+    const now = Date.now();
+    if (storedLastActivity && (now - storedLastActivity) >= timeoutMs) {
+      onTimeout();
+      return;
     }
 
     const activityEvents = ['mousemove', 'mousedown', 'keypress', 'touchstart', 'scroll'];

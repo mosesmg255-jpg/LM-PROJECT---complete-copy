@@ -6,6 +6,8 @@ const terminalLayout = require('./terminalLayout');
 const LOG_DIR = path.join(__dirname, '..', 'logs');
 if (!fs.existsSync(LOG_DIR)) fs.mkdirSync(LOG_DIR, { recursive: true });
 const LOG_FILE = path.join(LOG_DIR, 'activity.log');
+let lastActivityKey = '';
+let lastActivityAt = 0;
 
 function summarize(info) {
   if (!info) return '';
@@ -37,18 +39,21 @@ const ANSI = {
 };
 
 function colorize(text, color) {
-  if (!process.stdout.isTTY) return text;
+  if (!process.stdout || !process.stdout.isTTY) return text;
   return `${color}${text}${ANSI.reset}`;
 }
 
-function renderSummary(info) {
+function renderSummary(info, isHighlighted = false) {
   if (!info) return '';
   if (typeof info === 'string') return colorize(info, ANSI.white);
   const parts = [];
-  const palette = [ANSI.blue, ANSI.yellow, ANSI.green, ANSI.cyan, ANSI.magenta];
+  const palette = [ANSI.cyan, ANSI.yellow, ANSI.green, ANSI.magenta, ANSI.white];
   const pushField = (value, label, idx) => {
     if (!value) return;
-    parts.push(colorize(`${label}=${value}`, palette[idx % palette.length]));
+    const color = isHighlighted && (label === 'route' || label === 'enc_ip')
+      ? ANSI.magenta
+      : palette[idx % palette.length];
+    parts.push(colorize(`${label}=${value}`, color));
   };
 
   let idx = 0;
@@ -64,24 +69,38 @@ function renderSummary(info) {
   return parts.join(colorize(' | ', ANSI.dim));
 }
 
-function getEventColor(event) {
+function getEventColor(event, info = {}) {
   if (!event) return ANSI.yellow;
-  if (event.includes('http_request')) return ANSI.green;
+  if (event.includes('http_request')) {
+    if (info && info.route === '/home.html') return ANSI.yellow;
+    return ANSI.green;
+  }
   if (event.includes('create') || event.includes('approved') || event.includes('success')) return ANSI.cyan;
   if (event.includes('fail') || event.includes('error') || event.includes('denied')) return ANSI.red;
   return ANSI.magenta;
 }
 
 function log(event, info = {}) {
-  const time = new Date().toISOString();
-  const dateText = colorize(`[${time}]`, ANSI.blue);
-  const eventText = colorize(event, getEventColor(event));
-  const summary = renderSummary(info);
-  const line = summary ? `${dateText} ${eventText}: ${summary}` : `${dateText} ${eventText}`;
+  const normalizedSummary = summarize(info);
+  const signature = `${event}|${normalizedSummary || ''}`;
+  const now = Date.now();
+  if (signature === lastActivityKey && now - lastActivityAt < 2000) {
+    return;
+  }
+  lastActivityKey = signature;
+  lastActivityAt = now;
 
-  try { fs.appendFileSync(LOG_FILE, `${time} ${event}: ${summary ? summarize(info) : ''}\n`); } catch (e) { /* ignore write errors */ }
+  const isHighlighted = event && event.includes('http_request') && info && info.route === '/home.html';
+  const time = new Date().toISOString();
+  const timeText = colorize(time, isHighlighted ? ANSI.cyan : ANSI.blue);
+  const eventText = colorize(event, getEventColor(event, info));
+  const summary = renderSummary(info, isHighlighted);
+  const line = summary
+    ? `${colorize('[', ANSI.dim)}${timeText}${colorize(']', ANSI.dim)} ${eventText}${colorize(':', ANSI.dim)} ${summary}`
+    : `${colorize('[', ANSI.dim)}${timeText}${colorize(']', ANSI.dim)} ${eventText}`;
+
+  try { fs.appendFileSync(LOG_FILE, `${time} ${event}: ${normalizedSummary ? normalizedSummary : ''}\n`); } catch (e) { /* ignore write errors */ }
   terminalLayout.pushActivity(line);
-  console.log(line);
 }
 
 function hashIP(ip) {

@@ -94,7 +94,7 @@ app.use((req, res, next) => {
 
   res.on('finish', () => {
     if (res.statusCode >= 200 && res.statusCode < 300 && res._broadcastReload) {
-      console.log(`API write completed (${req.method} ${req.originalUrl}), broadcasting reload.`);
+      terminalLayout.pushActivity(`API write completed (${req.method} ${req.originalUrl}), broadcasting reload.`);
       broadcastReload();
     }
   });
@@ -141,7 +141,7 @@ watchPaths.forEach(watchPath => {
       if (!filename) return;
       const ext = path.extname(filename).toLowerCase();
       if (['.html', '.js', '.css'].includes(ext)) {
-        console.log(`Detected change in ${filename}, broadcasting reload.`);
+        terminalLayout.pushActivity(`Detected change in ${filename}, broadcasting reload.`);
         broadcastReload();
       }
     });
@@ -150,18 +150,17 @@ watchPaths.forEach(watchPath => {
 
 sequelize
   .authenticate()
-  .then(() => console.log('MySQL connected'))
+  .then(() => {
+    terminalLayout.pushStatus('MySQL connected');
+    return sequelize.sync();
+  })
+  .then(() => {
+    terminalLayout.pushStatus('MySQL tables synced');
+  })
   .catch((err) => {
-    console.error('MySQL connection error:', err);
+    terminalLayout.pushStatus('MySQL connection error');
     process.exit(1);
   });
-
-// Auto-create tables for first run
-// NOTE: for production, replace with migrations.
-sequelize
-  .sync()
-  .then(() => console.log('MySQL tables synced'))
-  .catch((err) => console.error('MySQL sync error:', err));
 
 
 app.get('/api/health', (req, res) => {
@@ -246,10 +245,12 @@ app.listen(PORT, () => {
     `  http://${host}:${PORT}/laddingpage.html   (Landing Page)`,
     `  http://${host}:${PORT}/createaccount.html (Create Account)`,
     '--------------------------------',
+    '',
+    'MySQL connected',
+    'MySQL tables synced',
     ''
   ];
 
-  banner.forEach(line => console.log(line));
   terminalLayout.setBanner(banner);
 });
 

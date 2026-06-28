@@ -422,27 +422,40 @@ router.post('/process-approval', async (req, res) => {
  * Query: ?email=member@example.com
  */
 router.get('/approver-contact', async (req, res) => {
+  const defaultApprover = {
+    admin_id: 'system',
+    admin_phone: '',
+    admin_email: '',
+    admin_name: 'System Admin'
+  };
+
   try {
     const { email } = req.query || {};
     let approved = [];
 
     if (email) {
-      approved = await sequelize.query(
-        `SELECT admin_id, admin_phone, admin_email, admin_name FROM approved_members WHERE email = :email LIMIT 1`,
-        {
-          type: sequelize.QueryTypes.SELECT,
-          replacements: { email: String(email).toLowerCase().trim() }
+      try {
+        approved = await sequelize.query(
+          `SELECT admin_id, admin_phone, admin_email, admin_name FROM approved_members WHERE email = :email LIMIT 1`,
+          {
+            type: sequelize.QueryTypes.SELECT,
+            replacements: { email: String(email).toLowerCase().trim() }
+          }
+        );
+      } catch (innerErr) {
+        if (
+          String(innerErr.message).includes('Unknown column') ||
+          String(innerErr.message).includes('ER_BAD_FIELD_ERROR')
+        ) {
+          console.warn('Approver contact schema mismatch, falling back to default admin:', innerErr.message);
+          return ok(res, defaultApprover);
         }
-      );
+        throw innerErr;
+      }
     }
 
     if (!approved || approved.length === 0) {
-      return ok(res, {
-        admin_id: 'system',
-        admin_phone: '',
-        admin_email: '',
-        admin_name: 'System Admin'
-      });
+      return ok(res, defaultApprover);
     }
 
     return ok(res, approved[0]);

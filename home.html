@@ -3,6 +3,7 @@
 
 <head>
   <script src="utils/security.js"></script>
+  <script src="utils/clientBridge.js"></script>
   <meta charset="UTF-8">
   <title>Eldoret Chama Table-Banking Portal</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -1764,11 +1765,21 @@
 
     // Apply the disable blur effect logic on page load
     window.addEventListener("DOMContentLoaded", async () => {
+        const savedDisableBlur = localStorage.getItem('disableBlurEffect') === 'true';
+        if (savedDisableBlur) {
+            applyBlurState(false);
+            return;
+        }
+
         try {
             const res = await fetch('/api/settings/blur');
             const data = await res.json();
-            applyBlurState(data.blurEnabled);
-        } catch(e) {}
+            applyBlurState(data.blurEnabled === false ? false : true);
+        } catch(e) {
+            console.error('Blur state restore failed:', e);
+            // Preserve secure gate behavior on refresh when blur status cannot be resolved.
+            applyBlurState(true);
+        }
     });
   </script>
 </body>

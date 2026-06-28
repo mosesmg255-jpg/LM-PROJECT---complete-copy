@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <script src="utils/security.js"></script>
+  <script src="utils/clientBridge.js"></script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Community Connect Group – Unite. Grow. Thrive.</title>
@@ -507,11 +508,19 @@
   if (localStorage.getItem('disableBlurEffect') === 'true') {
       slides.forEach(slide => slide.style.filter = 'none');
   } else {
-      fetch('/api/settings/blur').then(res => res.json()).then(data => {
-          if (data.blurEnabled === false) {
-              slides.forEach(slide => slide.style.filter = 'none');
-          }
-      }).catch(err => console.error(err));
+      fetch('/api/settings/blur')
+          .then(res => res.json())
+          .then(data => {
+              if (data.blurEnabled === false) {
+                  slides.forEach(slide => slide.style.filter = 'none');
+              } else {
+                  slides.forEach(slide => slide.style.filter = 'blur(7px) brightness(0.52) saturate(1.1)');
+              }
+          })
+          .catch(err => {
+              console.error('Blur status fetch failed, preserving landing blur:', err);
+              slides.forEach(slide => slide.style.filter = 'blur(7px) brightness(0.52) saturate(1.1)');
+          });
   }
 
   resetTimer();

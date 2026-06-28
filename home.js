@@ -77,7 +77,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Cross-tab sync
   window.addEventListener('storage', async (e) => {
-    if ([SYSTEM_SYNC_KEYS.POOL_UPDATED, SYSTEM_SYNC_KEYS.NOTIFICATIONS, 'loans', 'repayments'].includes(e.key)) {
+    if ([SYSTEM_SYNC_KEYS.POOL_UPDATED, SYSTEM_SYNC_KEYS.NOTIFICATIONS, 'memberNotificationsTrigger', 'loans', 'repayments'].includes(e.key)) {
       await loadVerificationDashboard();
       await loadDashboardTiles();
       await renderLoansTableDashboard();
@@ -229,13 +229,28 @@ async function deleteCheckedNotifications() {
   }
 }
 
-function pushMemberNotification(message) {
+function pushMemberNotification(message, type = 'system', memberId = 'all') {
   try {
     const raw = localStorage.getItem('memberNotifications');
-    const arr = raw ? JSON.parse(raw) : [];
-    arr.unshift({ id: 'SYS-' + Date.now(), message, timestamp: new Date().toLocaleTimeString() });
+    let arr = [];
+    if (raw) {
+      try {
+        arr = JSON.parse(raw);
+        if (!Array.isArray(arr)) arr = [];
+      } catch (e) {
+        arr = [];
+      }
+    }
+    arr.unshift({
+      id: 'SYS-' + Date.now(),
+      message,
+      type,
+      memberId,
+      timestamp: new Date().toLocaleTimeString()
+    });
     localStorage.setItem('memberNotifications', JSON.stringify(arr));
-    localStorage.setItem(SYSTEM_SYNC_KEYS.NOTIFICATIONS, Date.now().toString());
+    // Trigger notification sync in other tabs without overwriting data
+    localStorage.setItem('memberNotificationsTrigger', Date.now().toString());
   } catch (e) { console.error(e); }
 }
 
@@ -422,7 +437,7 @@ async function handleApprovalDecision(memberId, action) {
       body: JSON.stringify({ id: memberId, action })
     });
     logNotification(`Verification decision: ${action === 'approve' ? '✅ Approved' : '🚫 Denied'} (Member ID: ${memberId})`);
-    pushMemberNotification(`Verification update: ${action === 'approve' ? 'approved' : 'denied'} for registration ID: ${memberId}.`);
+    pushMemberNotification(`Verification update: your account has been ${action === 'approve' ? 'approved' : 'denied'} by the administrator.`, 'approval', memberId);
     await loadVerificationDashboard();
   } catch (e) {
     alert(e.message || 'Unable to process approval decision.');
@@ -501,7 +516,7 @@ async function executeDirectLoanAssignment() {
       body: JSON.stringify({ member_id: memberId, borrower_name: memberName, amount })
     });
     logNotification(`Treasurer Action: Assigned direct loan to <strong>${memberName}</strong> — KES ${amount.toLocaleString()}`);
-    pushMemberNotification(`New outstanding balance allocated to your registry: KES ${amount}`);
+    pushMemberNotification(`New outstanding balance allocated to your registry: KES ${amount.toLocaleString()}`, 'loan', memberId);
     amtInput.value = '';
     await renderLoansTableDashboard();
     await loadDashboardTiles();
@@ -516,6 +531,7 @@ async function renderLoansTableDashboard() {
 
   try {
     const loans = await apiCall('loans/all', { method: 'GET' });
+    window.allLoans = loans;
 
     if (!loans || loans.length === 0) {
       tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; opacity:0.6; padding:15px;">No loan applications compiled.</td></tr>';
@@ -597,8 +613,12 @@ async function deleteSelectedMembers() {
 
 async function settleLoanInstantly(loanId) {
   try {
+    const loanObj = (window.allLoans || []).find(l => String(l.id) === String(loanId));
     await apiCall('loans/settle', { method: 'POST', body: JSON.stringify({ id: loanId }) });
     logNotification(`Admin Action: Force-settled loan file <code>${loanId}</code>.`);
+    if (loanObj) {
+      pushMemberNotification(`Your loan of KES ${parseFloat(loanObj.amount).toLocaleString()} has been force-settled by the Administrator.`, 'loan', loanObj.borrower_id);
+    }
     await renderLoansTableDashboard();
   } catch (e) { alert(e.message || 'Settle failed.'); }
 }
@@ -606,7 +626,11 @@ async function settleLoanInstantly(loanId) {
 async function dropLoanFile(loanId) {
   if (!confirm('Drop this transaction track trace entry?')) return;
   try {
+    const loanObj = (window.allLoans || []).find(l => String(l.id) === String(loanId));
     await apiCall('loans/drop', { method: 'DELETE', body: JSON.stringify({ id: loanId }) });
+    if (loanObj) {
+      pushMemberNotification(`Your loan of KES ${parseFloat(loanObj.amount).toLocaleString()} has been dropped/removed by the Administrator.`, 'loan', loanObj.borrower_id);
+    }
     await renderLoansTableDashboard();
     await loadDashboardTiles();
   } catch (e) { alert(e.message || 'Drop failed.'); }
@@ -887,6 +911,7 @@ async function submitLoanTx() {
     });
     logNotification(`Treasurer: Updated loan liability for <strong>${member?.full_name || dropdown.value}</strong> → KES ${amount.toFixed(2)}`);
     trackingMetrics.updatedProfilesHistory.push({ id: dropdown.value, field: 'loanAmount', value: amount });
+    pushMemberNotification(`Loan balance updated by Administrator to KES ${amount.toLocaleString()}`, 'loan', dropdown.value);
     await loadTreasurerStats();
     await renderRepaymentsLedger();
     alert('Loan balance updated and logged to database.');
@@ -906,6 +931,7 @@ async function submitSavingsTx() {
     const member = membersArray.find(m => String(m.id) === dropdown.value);
     logNotification(`Treasurer: Updated savings footprint for <strong>${member?.full_name || dropdown.value}</strong> → KES ${amount.toFixed(2)}`);
     trackingMetrics.updatedProfilesHistory.push({ id: dropdown.value, field: 'savingsAmount', value: amount });
+    pushMemberNotification(`Savings balance updated by Administrator to KES ${amount.toLocaleString()}`, 'system', dropdown.value);
     calculateSecEligibility();
     await loadTreasurerStats();
     await renderRepaymentsLedger();
@@ -1281,7 +1307,7 @@ async function createBroadcastMeeting() {
       })
     });
     logNotification(`Automation: Scheduled broadcast meeting — <strong>${title}</strong> on ${date} at ${time}`);
-    pushMemberNotification(`New ${platform} Meeting Scheduled: ${title} on ${date} at ${time}`);
+    pushMemberNotification(`New ${platform} Meeting Scheduled: ${title} on ${date} at ${time}`, 'meeting', 'all');
 
     // Clear form
     ['meetingTitle','meetingDate','meetingTime','meetingLocation'].forEach(id => {
