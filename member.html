@@ -297,10 +297,12 @@
                                     </div>
                                 </div>
                             </div>
-                            <form id="chatForm" onsubmit="openWhatsAppChatWithAdmin(event)" style="display:flex; gap:8px; padding:12px; border-top: 1px solid #333;">
-                                <input id="chatMessageInput" type="text" placeholder="Type message to send to admin..." style="flex:1; padding:8px; border-radius:6px; border:1px solid #444; background:var(--bg-dark-panel); color:inherit;">
-                                <button type="submit" class="chat-send-btn" style="padding:8px 12px; border-radius:6px; background:#25D366; color:#fff; font-weight:bold; cursor:pointer;">Open WhatsApp Web</button>
-                            </form>
+                            <div class="chat-widget-panel">
+                                <form id="chatForm" onsubmit="openWhatsAppChatWithAdmin(event)" class="chat-widget-controls">
+                                    <input id="chatMessageInput" type="text" placeholder="Type message to send to admin..." class="chat-widget-input" />
+                                    <button type="submit" class="chat-widget-submit">Open WhatsApp Web</button>
+                                </form>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -437,6 +439,7 @@
             </section>
 
         </main>
+    </div>
     <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
     <script>
         (function(){

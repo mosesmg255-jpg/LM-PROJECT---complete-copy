@@ -56,6 +56,11 @@ document.addEventListener("DOMContentLoaded", () => {
         localStorage.removeItem('sessionTimedOut');
         localStorage.removeItem('sessionTimeoutTime');
     }
+
+    const hashTarget = window.location.hash.replace('#', '');
+    if (hashTarget === 'authSection' && !savedDisableBlur) {
+        openAuthPortal(null, 'authSection');
+    }
     
     // Restore light mode state
     if (localStorage.getItem('member_light_mode') === 'true') {
