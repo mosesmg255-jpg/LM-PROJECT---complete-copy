@@ -50,6 +50,35 @@ function toPlainDeniedDTO(row) {
   };
 }
 
+(async () => {
+  try {
+    await sequelize.query(`
+      CREATE TABLE IF NOT EXISTS deleted_members (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        original_member_id INT NULL,
+        full_name VARCHAR(100) NOT NULL,
+        email VARCHAR(150) NOT NULL,
+        phone VARCHAR(50) DEFAULT '',
+        password VARCHAR(255) DEFAULT NULL,
+        status VARCHAR(50) DEFAULT 'approved',
+        approved TINYINT(1) NOT NULL DEFAULT 0,
+        loanAmount DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+        savingsAmount DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+        admin_id VARCHAR(50) DEFAULT NULL,
+        admin_phone VARCHAR(50) DEFAULT NULL,
+        admin_email VARCHAR(150) DEFAULT NULL,
+        admin_name VARCHAR(100) DEFAULT NULL,
+        deleted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        deleted_by VARCHAR(100) DEFAULT 'admin',
+        restored_at DATETIME NULL,
+        restore_count INT NOT NULL DEFAULT 0
+      ) ENGINE=InnoDB;
+    `);
+  } catch (e) {
+    console.error('[members_mysql] ensure deleted_members table:', e.message);
+  }
+})();
+
 /**
  * MySQL DDL (ADD THESE TABLES; keep existing `members` workflow intact)
  *
@@ -416,6 +445,192 @@ router.post('/process-approval', async (req, res) => {
   }
 });
 
+// GET /api/members/deleted
+router.get('/deleted', async (req, res) => {
+  try {
+    const deletedRows = await sequelize.query(
+      `SELECT id, original_member_id, full_name, email, phone, status, approved, loanAmount, savingsAmount, admin_id, admin_phone, admin_email, admin_name, deleted_at, deleted_by
+       FROM deleted_members
+       ORDER BY deleted_at DESC`,
+      { type: sequelize.QueryTypes.SELECT }
+    );
+    return ok(res, deletedRows);
+  } catch (e) {
+    console.error('[members/deleted]', e);
+    return fail(res, 500, 'System error fetching deleted members');
+  }
+});
+
+// POST /api/members/delete
+router.post('/delete', async (req, res) => {
+  try {
+    const { id, password } = req.body || {};
+    if (!id || !password) return fail(res, 400, 'Missing id or admin password');
+
+    const admins = await sequelize.query(
+      `SELECT password_hash FROM admins`,
+      { type: sequelize.QueryTypes.SELECT }
+    );
+    if (!admins || admins.length === 0) return fail(res, 403, 'No admin account found');
+
+    let isMatch = false;
+    for (const admin of admins) {
+      if (admin.password_hash && await bcrypt.compare(String(password), admin.password_hash)) {
+        isMatch = true;
+        break;
+      }
+    }
+    if (!isMatch) return fail(res, 401, 'Wrong admin password');
+
+    let approvedRow = null;
+    let approvedRows = await sequelize.query(
+      `SELECT id, full_name, email, phone, password, loanAmount, savingsAmount
+       FROM approved_members
+       WHERE id = :id
+       LIMIT 1`,
+      { type: sequelize.QueryTypes.SELECT, replacements: { id: Number(id) } }
+    );
+
+    if (!approvedRows || approvedRows.length === 0) {
+      // Fallback in case the approved member is still in the members table
+      approvedRows = await sequelize.query(
+        `SELECT id, full_name, email, phone, password_hash AS password, loanAmount, savingsAmount
+         FROM members
+         WHERE id = :id AND status = 'approved'
+         LIMIT 1`,
+        { type: sequelize.QueryTypes.SELECT, replacements: { id: Number(id) } }
+      );
+    }
+
+    if (!approvedRows || approvedRows.length === 0) {
+      console.warn('[members/delete] approved member not found for id:', id);
+      return fail(res, 404, 'Member not found');
+    }
+
+    approvedRow = approvedRows[0];
+    const deleteParams = {
+      original_member_id: approvedRow.id,
+      full_name: approvedRow.full_name,
+      email: approvedRow.email,
+      phone: approvedRow.phone || '',
+      password: approvedRow.password || null,
+      status: 'approved',
+      approved: 1,
+      loanAmount: approvedRow.loanAmount || 0.00,
+      savingsAmount: approvedRow.savingsAmount || 0.00,
+      admin_id: approvedRow.admin_id || null,
+      admin_phone: approvedRow.admin_phone || null,
+      admin_email: approvedRow.admin_email || null,
+      admin_name: approvedRow.admin_name || null,
+      deleted_by: 'admin'
+    };
+
+    await sequelize.query(
+      `INSERT INTO deleted_members (original_member_id, full_name, email, phone, password, status, approved, loanAmount, savingsAmount, admin_id, admin_phone, admin_email, admin_name, deleted_by)
+       VALUES (:original_member_id, :full_name, :email, :phone, :password, :status, :approved, :loanAmount, :savingsAmount, :admin_id, :admin_phone, :admin_email, :admin_name, :deleted_by)`,
+      { replacements: deleteParams }
+    );
+
+    await sequelize.query(
+      `DELETE FROM approved_members WHERE id = :id`,
+      { replacements: { id: Number(id) } }
+    );
+
+    return ok(res, { deleted: true });
+  } catch (e) {
+    console.error('[members/delete]', e);
+    return fail(res, 500, 'System error deleting member');
+  }
+});
+
+// POST /api/members/restore
+router.post('/restore', async (req, res) => {
+  try {
+    const { id, password } = req.body || {};
+    if (!id || !password) return fail(res, 400, 'Missing id or admin password');
+
+    const admins = await sequelize.query(
+      `SELECT password_hash FROM admins`,
+      { type: sequelize.QueryTypes.SELECT }
+    );
+    if (!admins || admins.length === 0) return fail(res, 403, 'No admin account found');
+
+    let isMatch = false;
+    for (const admin of admins) {
+      if (admin.password_hash && await bcrypt.compare(String(password), admin.password_hash)) {
+        isMatch = true;
+        break;
+      }
+    }
+    if (!isMatch) return fail(res, 401, 'Wrong admin password');
+
+    const deletedRows = await sequelize.query(
+      `SELECT original_member_id, full_name, email, phone, password, status, approved, loanAmount, savingsAmount, admin_id, admin_phone, admin_email, admin_name
+       FROM deleted_members
+       WHERE id = :id
+       LIMIT 1`,
+      { type: sequelize.QueryTypes.SELECT, replacements: { id: Number(id) } }
+    );
+    if (!deletedRows || deletedRows.length === 0) return fail(res, 404, 'Deleted member not found');
+    const deletedRow = deletedRows[0];
+
+    try {
+      await sequelize.query(
+        `INSERT INTO approved_members (full_name, email, phone, password, status, approved, loanAmount, savingsAmount, admin_id, admin_phone, admin_email, admin_name)
+         VALUES (:full_name, :email, :phone, :password, :status, :approved, :loanAmount, :savingsAmount, :admin_id, :admin_phone, :admin_email, :admin_name)`,
+        {
+          replacements: {
+            full_name: deletedRow.full_name,
+            email: deletedRow.email,
+            phone: deletedRow.phone || '',
+            password: deletedRow.password || null,
+            status: deletedRow.status || 'approved',
+            approved: deletedRow.approved ? 1 : 0,
+            loanAmount: deletedRow.loanAmount || 0.00,
+            savingsAmount: deletedRow.savingsAmount || 0.00,
+            admin_id: deletedRow.admin_id || null,
+            admin_phone: deletedRow.admin_phone || null,
+            admin_email: deletedRow.admin_email || null,
+            admin_name: deletedRow.admin_name || null
+          }
+        }
+      );
+    } catch (e) {
+      if (String(e.message).includes('Unknown column') || String(e.message).includes('ER_BAD_FIELD_ERROR')) {
+        await sequelize.query(
+          `INSERT INTO approved_members (full_name, email, phone, password)
+           VALUES (:full_name, :email, :phone, :password)`,
+          {
+            replacements: {
+              full_name: deletedRow.full_name,
+              email: deletedRow.email,
+              phone: deletedRow.phone || '',
+              password: deletedRow.password || null
+            }
+          }
+        );
+      } else {
+        throw e;
+      }
+    }
+
+    await sequelize.query(
+      `UPDATE members SET status = 'approved', approved = 1 WHERE email = :email`,
+      { replacements: { email: deletedRow.email } }
+    );
+
+    await sequelize.query(
+      `DELETE FROM deleted_members WHERE id = :id`,
+      { replacements: { id: Number(id) } }
+    );
+
+    return ok(res, { restored: true });
+  } catch (e) {
+    console.error('[members/restore]', e);
+    return fail(res, 500, 'System error restoring member');
+  }
+});
+
 /**
  * GET /api/members/approver-contact
  * Fetch the admin's contact info who approved the member
@@ -454,11 +669,27 @@ router.get('/approver-contact', async (req, res) => {
       }
     }
 
-    if (!approved || approved.length === 0) {
-      return ok(res, defaultApprover);
+    if (approved && approved.length > 0 && (approved[0].admin_phone || approved[0].admin_email || approved[0].admin_name)) {
+      return ok(res, approved[0]);
     }
 
-    return ok(res, approved[0]);
+    // If no approver information exists for this member, fall back to the registered admins database.
+    const admins = await sequelize.query(
+      `SELECT id, full_name, email, phone FROM admins WHERE (phone <> '' OR email <> '') ORDER BY id ASC LIMIT 1`,
+      { type: sequelize.QueryTypes.SELECT }
+    );
+
+    if (admins && admins.length > 0) {
+      const admin = admins[0];
+      return ok(res, {
+        admin_id: admin.id,
+        admin_name: admin.full_name || 'System Admin',
+        admin_email: admin.email || '',
+        admin_phone: admin.phone || ''
+      });
+    }
+
+    return ok(res, defaultApprover);
   } catch (e) {
     console.error('Approver Contact Error:', e);
     return fail(res, 500, 'System error fetching approver contact');

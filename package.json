@@ -5,6 +5,7 @@
   "main": "createaccount.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
+    "start": "node backend/server.js",
     "backend:test": "node backend/deep_integration_test.js",
     "start-backend": "node backend/server.js",
     "auto-commit": "node tools/auto-commit.js"

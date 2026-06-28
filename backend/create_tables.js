@@ -122,6 +122,29 @@ const ddlStatements = [
     FOREIGN KEY (\`travel_id\`) REFERENCES \`corporate_travel_bookings\`(\`id\`) ON DELETE SET NULL
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;`,
 
+  `CREATE TABLE IF NOT EXISTS \`deleted_members\` (
+    \`id\` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    \`original_member_id\` INT DEFAULT NULL,
+    \`full_name\` VARCHAR(100) NOT NULL,
+    \`email\` VARCHAR(150) NOT NULL,
+    \`phone\` VARCHAR(50) DEFAULT '',
+    \`password\` VARCHAR(255) DEFAULT NULL,
+    \`status\` VARCHAR(50) DEFAULT 'approved',
+    \`approved\` TINYINT(1) NOT NULL DEFAULT 0,
+    \`loanAmount\` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    \`savingsAmount\` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    \`admin_id\` VARCHAR(50) DEFAULT NULL,
+    \`admin_phone\` VARCHAR(50) DEFAULT NULL,
+    \`admin_email\` VARCHAR(150) DEFAULT NULL,
+    \`admin_name\` VARCHAR(100) DEFAULT NULL,
+    \`deleted_at\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    \`deleted_by\` VARCHAR(100) DEFAULT 'admin',
+    \`restored_at\` DATETIME DEFAULT NULL,
+    \`restore_count\` INT NOT NULL DEFAULT 0,
+    PRIMARY KEY (\`id\`),
+    KEY \`idx_deleted_members_email\` (\`email\`)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;`,
+
   // 7. Performance Telemetry
   `CREATE TABLE IF NOT EXISTS \`corporate_performance_logs\` (
     \`id\` INT UNSIGNED NOT NULL AUTO_INCREMENT,

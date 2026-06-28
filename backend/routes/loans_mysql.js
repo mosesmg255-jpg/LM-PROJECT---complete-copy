@@ -141,4 +141,34 @@ router.delete('/drop-many', async (req, res) => {
   }
 });
 
+// POST /api/loans/restore  { record, password }
+router.post('/restore', async (req, res) => {
+  try {
+    const { record, password } = req.body || {};
+    if (!record || !password) return fail(res, 400, 'Missing restore payload or admin password');
+
+    const [admins] = await sequelize.query(
+      `SELECT password_hash FROM admins LIMIT 1`
+    );
+    if (!admins || admins.length === 0) return fail(res, 403, 'No admin account found');
+
+    const isValidAdmin = await bcrypt.compare(String(password), admins[0].password_hash);
+    if (!isValidAdmin) return fail(res, 401, 'Incorrect admin password');
+
+    const loan = await Loan.create({
+      borrower_id: Number(record.borrower_id) || 0,
+      borrower_name: String(record.borrower_name || 'Member'),
+      amount: Number(record.amount || 0),
+      duration: Number(record.duration || 0),
+      interest_rate: Number(record.interest_rate || 0),
+      status: String(record.status || 'Active')
+    });
+
+    return ok(res, loanDTO(loan));
+  } catch (e) {
+    console.error('[loans/restore]', e);
+    return fail(res, 500, 'System error restoring loan');
+  }
+});
+
 module.exports = router;

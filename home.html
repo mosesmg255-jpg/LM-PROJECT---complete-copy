@@ -130,12 +130,13 @@
         <span>Approved Members Pool (Verified Access)</span>
         <span style="display:flex; gap:8px;">
           <button class="action-btn" style="background:#009688; font-size:11px; padding:6px 10px;" onclick="exportPoolToCSV('approvedMembersTable','approved')">⬇️ Export</button>
+          <button class="action-btn" style="background:#2563eb; font-size:11px; padding:6px 10px;" onclick="showDeletedMembersModal()">🗄️ Deleted Members</button>
         </span>
       </h3>
       <table id="approvedMembersTable" style="width:100%; border-collapse:collapse; margin-top:10px;">
         <thead>
           <tr>
-            <th style="width:8%">ID</th>
+            <th style="width:8%">No.</th>
             <th style="width:37%">Member</th>
             <th style="width:30%">Contact</th>
             <th style="width:10%">Status</th>
@@ -188,7 +189,7 @@
             <th class="loan-header-menu">
               <div class="menu-dropdown">
                 <select class="menu-dropdown-select" onchange="executeMainMenuAction(this)">
-                  <option value="" selected disabled>⚙️ Main Menu</option>
+                  <option value="none" selected>⚙️ Main Menu</option>
                   <option value="selectAll">1. Select All Members</option>
                   <option value="deselectAll">2. Deselect All Members</option>
                   <option value="deleteAll">3. Delete All Members</option>

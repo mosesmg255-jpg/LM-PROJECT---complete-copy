@@ -63,6 +63,31 @@ CREATE TABLE IF NOT EXISTS `approved_members` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- =========================
+-- Deleted Members Archive
+-- =========================
+DROP TABLE IF EXISTS `deleted_members`;
+CREATE TABLE IF NOT EXISTS `deleted_members` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `original_member_id` INT DEFAULT NULL,
+  `full_name` VARCHAR(100) NOT NULL,
+  `email` VARCHAR(150) NOT NULL,
+  `phone` VARCHAR(50) NOT NULL DEFAULT '',
+  `password` VARCHAR(255) DEFAULT NULL,
+  `status` VARCHAR(50) DEFAULT 'approved',
+  `approved` TINYINT(1) NOT NULL DEFAULT 0,
+  `loanAmount` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+  `savingsAmount` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+  `admin_id` VARCHAR(50) DEFAULT NULL,
+  `admin_phone` VARCHAR(50) DEFAULT NULL,
+  `admin_email` VARCHAR(150) DEFAULT NULL,
+  `admin_name` VARCHAR(100) DEFAULT NULL,
+  `deleted_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `deleted_by` VARCHAR(100) DEFAULT 'admin',
+  PRIMARY KEY (`id`),
+  KEY `idx_deleted_members_email` (`email`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- =========================
 -- Denied / Flagged Accounts
 -- =========================
 CREATE TABLE IF NOT EXISTS `denied_access` (

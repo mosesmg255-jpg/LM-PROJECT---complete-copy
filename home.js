@@ -24,6 +24,14 @@ let trackingMetrics = {
   activeFilterMode: 'all'
 };
 
+const PERSISTENT_KEYS = {
+  NAV_SECTION: 'lm_active_section',
+  DELETED_LOANS: 'lm_deleted_loan_records'
+};
+
+let deletedLoanRecords = [];
+let deletedMembersArray = [];
+
 let governanceSuiteState = {
   currentSessionRole: 'Treasurer',
   activeSubsidiary: 'eldoret_main',
@@ -48,6 +56,26 @@ const API = (function(){
   return '/api';
 })();
 
+const NAV_STORAGE_KEY = 'lm_active_section';
+
+function loadDeletedLoanRecords() {
+  const raw = localStorage.getItem(PERSISTENT_KEYS.DELETED_LOANS);
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    trackingMetrics.deletedProfilesLog = parsed;
+    return parsed;
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveDeletedLoanRecords(records) {
+  deletedLoanRecords = Array.isArray(records) ? records : [];
+  trackingMetrics.deletedProfilesLog = deletedLoanRecords;
+  localStorage.setItem(PERSISTENT_KEYS.DELETED_LOANS, JSON.stringify(deletedLoanRecords));
+}
+
 async function apiCall(path, options = {}) {
   const url = `${API}/${path}`;
   const res  = await fetch(url, {
@@ -65,6 +93,12 @@ async function apiCall(path, options = {}) {
 // ═══════════════════════════════════════════════════════════════════════════
 document.addEventListener('DOMContentLoaded', async () => {
   loadCustomStylesFromStorage();
+  deletedLoanRecords = loadDeletedLoanRecords();
+
+  const hashSection = window.location.hash ? window.location.hash.replace('#', '') : null;
+  const storedSection = localStorage.getItem(PERSISTENT_KEYS.NAV_SECTION);
+  const preferredSection = hashSection || storedSection || 'members';
+  showSection(preferredSection);
 
   await loadVerificationDashboard();   // members
   await loadNotificationsFromDB();     // system logs
@@ -128,6 +162,9 @@ function showSection(id) {
       btn.setAttribute('aria-current', 'true');
     }
   });
+
+  localStorage.setItem(NAV_STORAGE_KEY, id);
+  window.location.hash = id;
 
   if (id === 'secretaryHub')   syncGovernanceDOM();
   if (id === 'members')        loadVerificationDashboard();
@@ -273,10 +310,11 @@ async function loadVerificationDashboard() {
     membersArray    = Array.isArray(data?.approved) ? data.approved : [];
     deniedMembers   = Array.isArray(data?.denied)   ? data.denied   : [];
 
-    // sort each pool by id descending so newest/approved entries show first
+    // sort approved members in ascending ID order for proper sequence
     const compareDesc = (a, b) => Number(b.id || 0) - Number(a.id || 0);
+    const compareAsc = (a, b) => Number(a.id || 0) - Number(b.id || 0);
     pendingMembers.sort(compareDesc);
-    membersArray.sort(compareDesc);
+    membersArray.sort(compareAsc);
     deniedMembers.sort(compareDesc);
 
     // Pending table
@@ -319,13 +357,13 @@ async function loadVerificationDashboard() {
     if (approvedBody) {
       approvedBody.innerHTML = membersArray.length === 0
         ? '<tr><td colspan="5" style="opacity:0.6; font-style:italic; padding:10px;">No approved members found.</td></tr>'
-        : membersArray.map(m => `
+        : membersArray.map((m, idx) => `
             <tr>
-              <td><code>${m.id}</code></td>
+              <td><code>${idx + 1}</code></td>
               <td><strong>${m.full_name || m.name}</strong></td>
               <td>${m.email} | ${m.phone || 'No Phone'}</td>
               <td><span style="color:#81c784; font-weight:600;">Approved</span></td>
-              <td style="text-align:right;"><span style="opacity:0.8; font-size:12px;">—</span></td>
+              <td style="text-align:right;"><button class="btn-del small" onclick="showDeleteMemberPasswordModal('${m.id}', '${encodeURIComponent(m.full_name || m.name)}', '${encodeURIComponent(m.email)}')">🗑 Delete</button></td>
             </tr>`).join('');
     }
 
@@ -358,6 +396,258 @@ function renderDeniedAccounts() {
           <td>${m.phone || 'No Phone'}</td>
           <td><span style="color:#f44336; font-weight:600; font-size:12px; background:rgba(244,67,54,0.1); padding:4px 8px; border-radius:4px;">Access Revoked</span></td>
         </tr>`).join('');
+}
+
+async function loadDeletedMembersFromDB() {
+  try {
+    const data = await apiCall('members/deleted', { method: 'GET' });
+    deletedMembersArray = Array.isArray(data) ? data : [];
+    return deletedMembersArray;
+  } catch (e) {
+    console.error('[loadDeletedMembersFromDB]', e);
+    return [];
+  }
+}
+
+function showDeleteMemberPasswordModal(memberId, encodedName, encodedEmail) {
+  const member = membersArray.find(m => String(m.id) === String(memberId));
+  const memberEmail = encodedEmail ? decodeURIComponent(encodedEmail) : (member ? member.email : '');
+  if (!member) return alert('Member not found.');
+
+  const existing = document.getElementById('memberDeletePasswordOverlay');
+  if (existing) existing.remove();
+
+  const overlay = document.createElement('div');
+  overlay.id = 'memberDeletePasswordOverlay';
+  overlay.dataset.memberEmail = memberEmail || '';
+  overlay.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.72); z-index:10110; display:flex; align-items:center; justify-content:center; padding:24px;';
+
+  const modal = document.createElement('div');
+  modal.style.cssText = 'width:min(100%,520px); background:#111827; border:1px solid rgba(96,165,250,0.35); border-radius:16px; padding:24px; color:#e2e8f0; box-shadow:0 0 40px rgba(0,0,0,0.4);';
+  modal.innerHTML = `
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px;">
+      <div>
+        <h3 style="margin:0 0 6px; font-size:1.15rem;">Delete Approved Member</h3>
+        <p style="margin:0; color:#94a3b8; font-size:0.95rem;">Enter admin password to move this member to deleted members storage.</p>
+        <p style="margin:6px 0 0; font-size:0.9rem; color:#cbd5e1;">${member.full_name || member.name} • ${member.email}</p>
+      </div>
+      <button id="deleteMemberCancel" type="button" style="padding:8px 12px; border:none; border-radius:8px; background:#334155; color:#e2e8f0; cursor:pointer;">Cancel</button>
+    </div>
+    <div style="position:relative; margin-bottom:18px;">
+      <input id="deleteMemberPasswordInput" type="password" placeholder="Admin password" style="width:100%; padding:12px 44px 12px 12px; border:1px solid rgba(148,163,184,0.35); border-radius:12px; background:#0f172a; color:#e2e8f0;" />
+      <button id="toggleDeleteMemberPassword" type="button" style="position:absolute; top:50%; right:10px; transform:translateY(-50%); padding:6px 10px; border:none; border-radius:10px; background:rgba(148,163,184,0.12); color:#e2e8f0; cursor:pointer;">Show</button>
+    </div>
+    <div style="display:flex; gap:10px; justify-content:flex-end;">
+      <button id="confirmDeleteMember" type="button" style="padding:10px 14px; border:none; border-radius:12px; background:#f44336; color:#fff; cursor:pointer;">Delete</button>
+    </div>
+  `;
+
+  overlay.appendChild(modal);
+  document.body.appendChild(overlay);
+
+  const passwordInput = document.getElementById('deleteMemberPasswordInput');
+  const toggleBtn = document.getElementById('toggleDeleteMemberPassword');
+  const cancelBtn = document.getElementById('deleteMemberCancel');
+  const confirmBtn = document.getElementById('confirmDeleteMember');
+
+  toggleBtn.addEventListener('click', () => {
+    if (passwordInput.type === 'password') {
+      passwordInput.type = 'text';
+      toggleBtn.textContent = 'Hide';
+    } else {
+      passwordInput.type = 'password';
+      toggleBtn.textContent = 'Show';
+    }
+    passwordInput.focus();
+  });
+
+  cancelBtn.addEventListener('click', () => overlay.remove());
+  confirmBtn.addEventListener('click', () => deleteMemberRecord(memberId, memberEmail));
+  passwordInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      deleteMemberRecord(memberId, memberEmail);
+    }
+  });
+}
+
+async function deleteMemberRecord(memberId, memberEmail) {
+  const passwordInput = document.getElementById('deleteMemberPasswordInput');
+  if (!passwordInput) return alert('Password input missing.');
+
+  const password = passwordInput.value?.trim();
+  if (!password) return alert('Admin password is required to delete the member.');
+
+  try {
+    await apiCall('members/delete', {
+      method: 'POST',
+      body: JSON.stringify({ id: memberId, email: memberEmail, password })
+    });
+
+    document.getElementById('memberDeletePasswordOverlay')?.remove();
+    alert('Member moved to deleted-members storage.');
+    await loadVerificationDashboard();
+  } catch (e) {
+    alert(e.message || 'Unable to delete member.');
+  }
+}
+
+function showDeletedMembersModal() {
+  const existing = document.getElementById('deletedMembersOverlay');
+  if (existing) existing.remove();
+
+  const overlay = document.createElement('div');
+  overlay.id = 'deletedMembersOverlay';
+  overlay.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.72); z-index:10100; display:flex; align-items:center; justify-content:center; padding:24px;';
+
+  const modal = document.createElement('div');
+  modal.style.cssText = 'width:min(100%,1020px); max-height:90vh; overflow:auto; background:#0f172a; border:1px solid rgba(56,189,248,0.35); border-radius:16px; padding:24px; color:#e2e8f0; box-shadow:0 0 45px rgba(0,0,0,0.45);';
+
+  const title = document.createElement('div');
+  title.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:18px;';
+  title.innerHTML = `<div><h3 style="margin:0 0 6px; font-size:1.2rem;">Deleted Members</h3><small style="color:#94a3b8;">Restore deleted members using admin password verification.</small></div>`;
+
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.innerText = 'Close';
+  closeBtn.style.cssText = 'padding:8px 12px; border:none; border-radius:8px; background:#2563eb; color:#fff; cursor:pointer;';
+  closeBtn.onclick = () => overlay.remove();
+  title.appendChild(closeBtn);
+
+  const infoBar = document.createElement('div');
+  infoBar.style.cssText = 'margin-bottom:16px; font-size:0.95rem; color:#bae6fd;';
+  infoBar.innerText = 'Loading deleted members...';
+
+  modal.appendChild(title);
+  modal.appendChild(infoBar);
+  overlay.appendChild(modal);
+  document.body.appendChild(overlay);
+
+  loadDeletedMembersFromDB().then(deletedMembers => {
+    infoBar.innerText = `Deleted Members: ${deletedMembers.length}`;
+
+    const content = document.createElement('div');
+    if (!deletedMembers.length) {
+      content.innerHTML = '<p style="color:#cbd5e1; opacity:0.9;">No deleted members found in the deleted_members table.</p>';
+      modal.appendChild(content);
+      return;
+    }
+
+    const table = document.createElement('table');
+    table.style.cssText = 'width:100%; border-collapse:collapse; margin-top:12px; font-size:0.95rem;';
+    table.innerHTML = `
+      <thead>
+        <tr style="background:rgba(56,189,248,0.08); color:#fff; text-align:left;">
+          <th style="padding:10px 12px; border-bottom:1px solid rgba(148,163,184,0.2);">#</th>
+          <th style="padding:10px 12px; border-bottom:1px solid rgba(148,163,184,0.2);">Name</th>
+          <th style="padding:10px 12px; border-bottom:1px solid rgba(148,163,184,0.2);">Email</th>
+          <th style="padding:10px 12px; border-bottom:1px solid rgba(148,163,184,0.2);">Phone</th>
+          <th style="padding:10px 12px; border-bottom:1px solid rgba(148,163,184,0.2);">Deleted At</th>
+          <th style="padding:10px 12px; border-bottom:1px solid rgba(148,163,184,0.2);">Action</th>
+        </tr>
+      </thead>
+      <tbody>${deletedMembers.map((record, idx) => `
+        <tr style="border-bottom:1px solid rgba(148,163,184,0.12);">
+          <td style="padding:10px 12px;">${idx + 1}</td>
+          <td style="padding:10px 12px;">${record.full_name || 'Unknown'}</td>
+          <td style="padding:10px 12px;">${record.email}</td>
+          <td style="padding:10px 12px;">${record.phone || 'N/A'}</td>
+          <td style="padding:10px 12px;">${new Date(record.deleted_at || Date.now()).toLocaleString()}</td>
+          <td style="padding:10px 12px;"><button style="padding:8px 10px; border:none; border-radius:8px; background:#16a34a; color:#fff; cursor:pointer;" onclick="showRestoreMemberPasswordModal(${record.id})">Restore</button></td>
+        </tr>`).join('')}</tbody>
+    `;
+    content.appendChild(table);
+    modal.appendChild(content);
+  }).catch(err => {
+    infoBar.innerText = 'Unable to load deleted members.';
+    const errorDiv = document.createElement('div');
+    errorDiv.style.cssText = 'color:#f87171; margin-top:12px;';
+    errorDiv.innerText = err.message || 'Error fetching deleted members.';
+    modal.appendChild(errorDiv);
+  });
+}
+
+function showRestoreMemberPasswordModal(recordId) {
+  const record = deletedMembersArray.find(r => Number(r.id) === Number(recordId));
+  if (!record) return alert('Deleted member record not found.');
+
+  const existing = document.getElementById('memberRestorePasswordOverlay');
+  if (existing) existing.remove();
+
+  const overlay = document.createElement('div');
+  overlay.id = 'memberRestorePasswordOverlay';
+  overlay.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.72); z-index:10120; display:flex; align-items:center; justify-content:center; padding:24px;';
+
+  const modal = document.createElement('div');
+  modal.style.cssText = 'width:min(100%,520px); background:#111827; border:1px solid rgba(96,165,250,0.35); border-radius:16px; padding:24px; color:#e2e8f0; box-shadow:0 0 40px rgba(0,0,0,0.4);';
+  modal.innerHTML = `
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px;">
+      <div>
+        <h3 style="margin:0 0 6px; font-size:1.15rem;">Restore Deleted Member</h3>
+        <p style="margin:0; color:#94a3b8; font-size:0.95rem;">Enter admin password to restore this member and keep full deleted data.</p>
+        <p style="margin:6px 0 0; font-size:0.9rem; color:#cbd5e1;">${record.full_name || 'Unknown'} • ${record.email}</p>
+      </div>
+      <button id="restoreMemberCancel" type="button" style="padding:8px 12px; border:none; border-radius:8px; background:#334155; color:#e2e8f0; cursor:pointer;">Cancel</button>
+    </div>
+    <div style="position:relative; margin-bottom:18px;">
+      <input id="restoreMemberPasswordInput" type="password" placeholder="Admin password" style="width:100%; padding:12px 44px 12px 12px; border:1px solid rgba(148,163,184,0.35); border-radius:12px; background:#0f172a; color:#e2e8f0;" />
+      <button id="toggleRestoreMemberPassword" type="button" style="position:absolute; top:50%; right:10px; transform:translateY(-50%); padding:6px 10px; border:none; border-radius:10px; background:rgba(148,163,184,0.12); color:#e2e8f0; cursor:pointer;">Show</button>
+    </div>
+    <div style="display:flex; gap:10px; justify-content:flex-end;">
+      <button id="confirmRestoreMember" type="button" style="padding:10px 14px; border:none; border-radius:12px; background:#16a34a; color:#fff; cursor:pointer;">Restore</button>
+    </div>
+  `;
+
+  overlay.appendChild(modal);
+  document.body.appendChild(overlay);
+
+  const passwordInput = document.getElementById('restoreMemberPasswordInput');
+  const toggleBtn = document.getElementById('toggleRestoreMemberPassword');
+  const cancelBtn = document.getElementById('restoreMemberCancel');
+  const confirmBtn = document.getElementById('confirmRestoreMember');
+
+  toggleBtn.addEventListener('click', () => {
+    if (passwordInput.type === 'password') {
+      passwordInput.type = 'text';
+      toggleBtn.textContent = 'Hide';
+    } else {
+      passwordInput.type = 'password';
+      toggleBtn.textContent = 'Show';
+    }
+    passwordInput.focus();
+  });
+
+  cancelBtn.addEventListener('click', () => overlay.remove());
+  confirmBtn.addEventListener('click', () => restoreDeletedMember(recordId));
+  passwordInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      restoreDeletedMember(recordId);
+    }
+  });
+}
+
+async function restoreDeletedMember(recordId) {
+  const passwordInput = document.getElementById('restoreMemberPasswordInput');
+  if (!passwordInput) return alert('Password input missing.');
+
+  const password = passwordInput.value?.trim();
+  if (!password) return alert('Admin password is required to restore the member.');
+
+  try {
+    await apiCall('members/restore', {
+      method: 'POST',
+      body: JSON.stringify({ id: recordId, password })
+    });
+
+    document.getElementById('memberRestorePasswordOverlay')?.remove();
+    alert('Member has been restored successfully.');
+    await loadVerificationDashboard();
+    await loadDeletedMembersFromDB();
+    showDeletedMembersModal();
+  } catch (e) {
+    alert(e.message || 'Unable to restore member.');
+  }
 }
 
 function copyTextToClipboard(text) {
@@ -495,7 +785,7 @@ function populateLoanAssigneeDropdown() {
   sel.innerHTML = membersArray.length === 0
     ? '<option value="">-- No Approved Members Available --</option>'
     : '<option value="">-- Choose an Approved Member --</option>' +
-      membersArray.map(m => `<option value="${m.id}|${m.full_name || m.name}">${m.full_name || m.name} (ID: ${m.id})</option>`).join('');
+      membersArray.map((m, idx) => `<option value="${m.id}|${m.full_name || m.name}">${idx + 1}. ${m.full_name || m.name} (${m.email || 'no-email'})</option>`).join('');
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -574,8 +864,14 @@ function toggleLoanSelection(loanId, isChecked) {
 }
 
 function executeMainMenuAction(selectEl) {
-  const action    = selectEl.value;
+  const action = selectEl.value;
   const checkboxes = document.querySelectorAll('#loansTableBody input[type="checkbox"]');
+  const allLoanIds = Array.from(checkboxes).map(cb => cb.value);
+
+  if (!action || action === 'none') {
+    selectEl.value = 'none';
+    return;
+  }
 
   if (action === 'selectAll') {
     selectedLoanIds = [];
@@ -584,25 +880,208 @@ function executeMainMenuAction(selectEl) {
     checkboxes.forEach(cb => cb.checked = false);
     selectedLoanIds = [];
   } else if (action === 'deleteAll') {
-    if (confirm('Purge ALL loan records from database?')) {
-      apiCall('loans/drop-many', { method: 'DELETE', body: JSON.stringify({ ids: [] }) })
+    if (!allLoanIds.length) {
+      alert('No loan rows available to delete.');
+    } else if (confirm('Purge ALL loan records from database?')) {
+      const loansToDelete = (window.allLoans || []).filter(l => allLoanIds.includes(String(l.id)));
+      const deletedRecords = loansToDelete.map(l => ({
+        id: l.id,
+        borrower_name: l.borrower_name,
+        borrower_id: l.borrower_id,
+        amount: l.amount,
+        status: l.status,
+        deleted_at: new Date().toISOString(),
+        deleted_by: 'admin'
+      }));
+      saveDeletedLoanRecords([...deletedLoanRecords, ...deletedRecords]);
+      apiCall('loans/drop-many', { method: 'DELETE', body: JSON.stringify({ ids: allLoanIds }) })
         .catch(() => {})
         .finally(() => { renderLoansTableDashboard(); loadDashboardTiles(); });
     }
   } else if (action === 'viewDeleted') {
-    alert('Deleted Records Log Stack Count: ' + trackingMetrics.deletedProfilesLog.length);
+    showDeletedTrackerModal();
   } else if (action === 'viewUpdated') {
-    alert('Updated Records Stack Audit Size: ' + trackingMetrics.updatedProfilesHistory.length);
+    alert('Updated Records Stack Audit Size: ' + (trackingMetrics.updatedProfilesHistory || []).length);
   }
-  selectEl.value = '';
+
+  setTimeout(() => { selectEl.value = 'none'; }, 0);
+}
+
+function showDeletedTrackerModal() {
+  const existing = document.getElementById('deletedTrackerOverlay');
+  if (existing) existing.remove();
+
+  const overlay = document.createElement('div');
+  overlay.id = 'deletedTrackerOverlay';
+  overlay.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.7); z-index:10050; display:flex; align-items:center; justify-content:center; padding:24px;';
+
+  const modal = document.createElement('div');
+  modal.style.cssText = 'width:min(100%,1000px); max-height:90vh; overflow:auto; background:#0f172a; border:1px solid rgba(56,189,248,0.35); border-radius:16px; padding:24px; color:#e2e8f0; box-shadow:0 0 45px rgba(0,0,0,0.45);';
+
+  const title = document.createElement('div');
+  title.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:18px;';
+  title.innerHTML = `<div><h3 style="margin:0 0 6px; font-size:1.2rem;">Deleted Record Tracker</h3><small style="color:#94a3b8;">Persisted deleted loan records from the admin dashboard.</small></div>`;
+
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.innerText = 'Close';
+  closeBtn.style.cssText = 'padding:8px 12px; border:none; border-radius:8px; background:#2563eb; color:#fff; cursor:pointer;';
+  closeBtn.onclick = () => overlay.remove();
+  title.appendChild(closeBtn);
+
+  const countBadge = document.createElement('div');
+  countBadge.style.cssText = 'margin-bottom:16px; font-size:0.95rem; color:#bae6fd;';
+  countBadge.innerText = `Deleted Records: ${deletedLoanRecords.length}`;
+
+  const content = document.createElement('div');
+  if (!deletedLoanRecords.length) {
+    content.innerHTML = '<p style="color:#cbd5e1; opacity:0.9;">No deleted records are currently tracked. Deleted history is preserved locally even if the database record is removed.</p>';
+  } else {
+    const table = document.createElement('table');
+    table.style.cssText = 'width:100%; border-collapse:collapse; margin-top:12px; font-size:0.95rem;';
+    table.innerHTML = `
+      <thead>
+        <tr style="background:rgba(56,189,248,0.08); color:#fff; text-align:left;">
+          <th style="padding:10px 12px; border-bottom:1px solid rgba(148,163,184,0.2);">#</th>
+          <th style="padding:10px 12px; border-bottom:1px solid rgba(148,163,184,0.2);">Member</th>
+          <th style="padding:10px 12px; border-bottom:1px solid rgba(148,163,184,0.2);">Loan ID</th>
+          <th style="padding:10px 12px; border-bottom:1px solid rgba(148,163,184,0.2);">Amount</th>
+          <th style="padding:10px 12px; border-bottom:1px solid rgba(148,163,184,0.2);">Status</th>
+          <th style="padding:10px 12px; border-bottom:1px solid rgba(148,163,184,0.2);">Deleted At</th>
+          <th style="padding:10px 12px; border-bottom:1px solid rgba(148,163,184,0.2);">Action</th>
+        </tr>
+      </thead>
+      <tbody>${deletedLoanRecords.map((record, idx) => `
+        <tr style="border-bottom:1px solid rgba(148,163,184,0.12);">
+          <td style="padding:10px 12px;">${idx + 1}</td>
+          <td style="padding:10px 12px;">${record.borrower_name || 'Unknown'}</td>
+          <td style="padding:10px 12px;">${record.id}</td>
+          <td style="padding:10px 12px;">KES ${parseFloat(record.amount || 0).toLocaleString()}</td>
+          <td style="padding:10px 12px;">${record.status || 'Deleted'}</td>
+          <td style="padding:10px 12px;">${new Date(record.deleted_at || Date.now()).toLocaleString()}</td>
+          <td style="padding:10px 12px;"><button style="padding:8px 10px; border:none; border-radius:8px; background:#16a34a; color:#fff; cursor:pointer;" onclick="showRestorePasswordModal(${idx})">Restore</button></td>
+        </tr>`).join('')}</tbody>
+    `;
+    content.appendChild(table);
+  }
+
+  modal.appendChild(title);
+  modal.appendChild(countBadge);
+  modal.appendChild(content);
+  overlay.appendChild(modal);
+  document.body.appendChild(overlay);
+}
+
+let restoreRecordPendingIndex = null;
+
+function showRestorePasswordModal(index) {
+  const record = deletedLoanRecords[index];
+  if (!record) return alert('Unable to locate the deleted record.');
+  restoreRecordPendingIndex = index;
+
+  const existing = document.getElementById('restorePasswordOverlay');
+  if (existing) existing.remove();
+
+  const overlay = document.createElement('div');
+  overlay.id = 'restorePasswordOverlay';
+  overlay.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.7); z-index:10100; display:flex; align-items:center; justify-content:center; padding:24px;';
+
+  const modal = document.createElement('div');
+  modal.style.cssText = 'width:min(100%,460px); background:#111827; border:1px solid rgba(96,165,250,0.35); border-radius:16px; padding:24px; color:#e2e8f0; box-shadow:0 0 40px rgba(0,0,0,0.4);';
+
+  modal.innerHTML = `
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px;">
+      <div>
+        <h3 style="margin:0 0 6px; font-size:1.15rem;">Verify Admin Password</h3>
+        <p style="margin:0; color:#94a3b8; font-size:0.95rem;">Enter admin password to restore the deleted loan record.</p>
+      </div>
+      <button id="restorePasswordCancel" style="padding:8px 12px; border:none; border-radius:8px; background:#334155; color:#e2e8f0; cursor:pointer;">Cancel</button>
+    </div>
+    <div style="position:relative; margin-bottom:18px;">
+      <input id="restorePasswordInput" type="password" placeholder="Admin password" style="width:100%; padding:12px 44px 12px 12px; border:1px solid rgba(148,163,184,0.35); border-radius:12px; background:#0f172a; color:#e2e8f0;" />
+      <button id="toggleRestorePassword" type="button" style="position:absolute; top:50%; right:10px; transform:translateY(-50%); padding:6px 10px; border:none; border-radius:10px; background:rgba(148,163,184,0.12); color:#e2e8f0; cursor:pointer;">Show</button>
+    </div>
+    <div style="display:flex; gap:10px; justify-content:flex-end;">
+      <button id="restorePasswordConfirm" style="padding:10px 14px; border:none; border-radius:12px; background:#16a34a; color:#fff; cursor:pointer;">Restore</button>
+    </div>
+  `;
+
+  overlay.appendChild(modal);
+  document.body.appendChild(overlay);
+
+  const passwordInput = document.getElementById('restorePasswordInput');
+  const toggleBtn = document.getElementById('toggleRestorePassword');
+  const cancelBtn = document.getElementById('restorePasswordCancel');
+  const confirmBtn = document.getElementById('restorePasswordConfirm');
+
+  toggleBtn.addEventListener('click', () => {
+    if (passwordInput.type === 'password') {
+      passwordInput.type = 'text';
+      toggleBtn.textContent = 'Hide';
+    } else {
+      passwordInput.type = 'password';
+      toggleBtn.textContent = 'Show';
+    }
+    passwordInput.focus();
+  });
+
+  cancelBtn.addEventListener('click', () => overlay.remove());
+  confirmBtn.addEventListener('click', restoreDeletedLoanRecord);
+
+  passwordInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      restoreDeletedLoanRecord();
+    }
+  });
+}
+
+async function restoreDeletedLoanRecord() {
+  const index = restoreRecordPendingIndex;
+  const record = deletedLoanRecords[index];
+  if (!record) return alert('Unable to locate the deleted record.');
+
+  const passwordInput = document.getElementById('restorePasswordInput');
+  if (!passwordInput) return alert('Verification input not found.');
+
+  const password = passwordInput.value?.trim();
+  if (!password) return alert('Admin password is required to restore the record.');
+
+  try {
+    await apiCall('loans/restore', {
+      method: 'POST',
+      body: JSON.stringify({ record, password })
+    });
+
+    const remaining = deletedLoanRecords.filter((_, idx) => idx !== index);
+    saveDeletedLoanRecords(remaining);
+    alert('Record restored successfully.');
+    document.getElementById('restorePasswordOverlay')?.remove();
+    await renderLoansTableDashboard();
+    await loadDashboardTiles();
+    showDeletedTrackerModal();
+  } catch (e) {
+    alert(e.message || 'Restore failed.');
+  }
 }
 
 async function deleteSelectedMembers() {
   if (selectedLoanIds.length === 0) return alert('No tracking rows selected.');
   if (!confirm(`Remove ${selectedLoanIds.length} selected loan records from database?`)) return;
   try {
+    const loansToDelete = (window.allLoans || []).filter(l => selectedLoanIds.includes(String(l.id)));
+    const deletedRecords = loansToDelete.map(l => ({
+      id: l.id,
+      borrower_name: l.borrower_name,
+      borrower_id: l.borrower_id,
+      amount: l.amount,
+      status: l.status,
+      deleted_at: new Date().toISOString(),
+      deleted_by: 'admin'
+    }));
+
+    saveDeletedLoanRecords([...deletedLoanRecords, ...deletedRecords]);
     await apiCall('loans/drop-many', { method: 'DELETE', body: JSON.stringify({ ids: selectedLoanIds }) });
-    trackingMetrics.deletedProfilesLog.push(...selectedLoanIds);
     selectedLoanIds = [];
     await renderLoansTableDashboard();
     await loadDashboardTiles();
@@ -627,6 +1106,17 @@ async function dropLoanFile(loanId) {
   if (!confirm('Drop this transaction track trace entry?')) return;
   try {
     const loanObj = (window.allLoans || []).find(l => String(l.id) === String(loanId));
+    if (loanObj) {
+      saveDeletedLoanRecords([...deletedLoanRecords, {
+        id: loanObj.id,
+        borrower_name: loanObj.borrower_name,
+        borrower_id: loanObj.borrower_id,
+        amount: loanObj.amount,
+        status: loanObj.status,
+        deleted_at: new Date().toISOString(),
+        deleted_by: 'admin'
+      }]);
+    }
     await apiCall('loans/drop', { method: 'DELETE', body: JSON.stringify({ id: loanId }) });
     if (loanObj) {
       pushMemberNotification(`Your loan of KES ${parseFloat(loanObj.amount).toLocaleString()} has been dropped/removed by the Administrator.`, 'loan', loanObj.borrower_id);
