@@ -19,6 +19,83 @@ let WHATSAPP_FRAME_LOADED = false;
 let WHATSAPP_FRAME_TIMER = null;
 let WHATSAPP_FAIL_TIMER = null;
 
+function readStoredArray(key) {
+    try {
+        const value = JSON.parse(localStorage.getItem(key) || '[]');
+        return Array.isArray(value) ? value : [];
+    } catch (error) {
+        localStorage.setItem(key, '[]');
+        return [];
+    }
+}
+
+function readStoredObject(key) {
+    try {
+        const value = JSON.parse(localStorage.getItem(key) || 'null');
+        return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+    } catch (error) {
+        localStorage.removeItem(key);
+        return null;
+    }
+}
+
+function isApprovedMemberSession(session) {
+    if (!session) return false;
+    const statusStr = String(session.status || '').toLowerCase();
+    return statusStr === 'approved' || statusStr === 'active' || session.approved === true;
+}
+
+function applyMemberAccessBodyState(session) {
+    const isLoggedIn = !!session;
+    const isApproved = isApprovedMemberSession(session);
+    document.body.classList.toggle('not-logged-in', !isLoggedIn);
+    document.body.classList.toggle('not-approved', isLoggedIn && !isApproved);
+    document.body.classList.toggle('member-approved', isApproved);
+}
+
+function ensureAuthGateVisible() {
+    let gate = document.getElementById('authBlurGate');
+    if (!gate) {
+        gate = document.createElement('div');
+        gate.id = 'authBlurGate';
+        gate.setAttribute('role', 'dialog');
+        gate.setAttribute('aria-modal', 'true');
+        gate.setAttribute('aria-label', 'Authentication required');
+        gate.innerHTML = `
+            <div class="blur-gate-card">
+                <i class="fas fa-lock blur-gate-icon"></i>
+                <h2>Access Restricted</h2>
+                <p>This portal is secured. Please sign in with your approved membership credentials to access the dashboard and services.</p>
+                <a href="#" class="blur-gate-btn" id="gateLoginBtn" onclick="openAuthPortal(event,'authSection')">
+                    <i class="fas fa-sign-in-alt"></i>&nbsp; Sign In to Portal
+                </a>
+                <a href="#" class="blur-gate-btn-secondary" id="gateRegisterBtn" onclick="openAuthPortal(event,'authSection')">
+                    <i class="fas fa-user-plus"></i>&nbsp; New Member? Register Here
+                </a>
+                <div class="blur-gate-badge">
+                    <i class="fas fa-shield-alt"></i>
+                    End-to-end encrypted &bull; Session token verified &bull; Admin-approved access only
+                </div>
+            </div>
+        `;
+        document.body.prepend(gate);
+    }
+    gate.classList.remove('gate-dissolving');
+    gate.style.display = 'flex';
+    return gate;
+}
+
+function forceAuthOnlyView(message) {
+    CURRENT_SESSION = null;
+    localStorage.removeItem(STORAGE_KEYS.SESSION);
+    localStorage.removeItem('disableBlurEffect');
+    localStorage.removeItem('memberAccessGranted');
+    applyMemberAccessBodyState(null);
+    setFunctionalSectionsLock(true);
+    openAuthPortal(null, 'authSection');
+    if (message) console.warn(message);
+}
+
 function getCachedWhatsAppMessage() {
     return WHATSAPP_MESSAGE_CACHE || localStorage.getItem(WHATSAPP_CACHE_KEY) || DEFAULT_WHATSAPP_MESSAGE;
 }
@@ -45,21 +122,22 @@ function toggleMemberTheme() {
 document.addEventListener("DOMContentLoaded", () => {
     // Check if session timed out and persist the timeout gate across refreshes
     const sessionTimedOut = localStorage.getItem('sessionTimedOut') === 'true';
-    const timeoutTime = parseInt(localStorage.getItem('sessionTimeoutTime') || '0', 10);
+    const timeoutTime = parseInt(localStorage.getItem('sessionTimeoutTime') || '0');
     const now = Date.now();
-    const TIMEOUT_GATE_DURATION = 24 * 60 * 60 * 1000; // Keep gate active for 24 hours
-
+    const TIMEOUT_GATE_DURATION = 30 * 60 * 1000; // Keep gate active for 30 minutes
+    
     if (sessionTimedOut && (now - timeoutTime) < TIMEOUT_GATE_DURATION) {
-        showSessionTimeoutGate();
+        // Session timed out and gate is still valid - show it
+        const gate = document.getElementById('authBlurGate');
+        if (gate) {
+            showSessionTimeoutGate();
+        }
+        // Don't proceed with normal initialization
         return;
     } else if (sessionTimedOut && (now - timeoutTime) >= TIMEOUT_GATE_DURATION) {
+        // Timeout gate expired, clear the flag
         localStorage.removeItem('sessionTimedOut');
         localStorage.removeItem('sessionTimeoutTime');
-    }
-
-    const hashTarget = window.location.hash.replace('#', '');
-    if (hashTarget === 'authSection' && !savedDisableBlur) {
-        openAuthPortal(null, 'authSection');
     }
     
     // Restore light mode state
@@ -71,56 +149,21 @@ document.addEventListener("DOMContentLoaded", () => {
         const icon = document.getElementById('themeIcon');
         if (icon) icon.className = 'fas fa-sun'; // default icon since base is dark
     }
-
-    const gate = document.getElementById('authBlurGate');
-    const savedDisableBlur = localStorage.getItem('disableBlurEffect') === 'true';
-    const isLoggedIn = CURRENT_SESSION && savedDisableBlur;
-
-    function removeAuthGate() {
-        if (gate) {
-            gate.style.display = 'none';
-            gate.remove();
-        }
-    }
-
-    function showAuthGate() {
-        if (gate) {
-            gate.style.display = 'flex';
-        }
-    }
-
-    if (isLoggedIn) {
-        removeAuthGate();
-    } else {
-        showAuthGate();
-    }
-
-    if (!isLoggedIn) {
-        fetch('/api/settings/blur')
-            .then(res => res.json())
-            .then(data => {
-                if (data.blurEnabled === false) {
-                    removeAuthGate();
-                } else {
-                    showAuthGate();
-                }
-            })
-            .catch(err => {
-                console.error('Blur status fetch failed, preserving member gate:', err);
-                showAuthGate();
-            });
-    }
-
-    // Initialize session timeout (10 minutes) with logout redirect
+    // Initialize session timeout (5 minutes) with logout redirect
     if (typeof initSessionTimeout === 'function') {
-        initSessionTimeout({ timeoutMinutes: 10, onTimeout: logoutMember });
+        initSessionTimeout({ timeoutMinutes: 5, onTimeout: logoutMember });
     }
+    applyMemberAccessBodyState(CURRENT_SESSION);
     initializeNavigationEngine();
     synchronizeNotificationStreams();
     evaluateSessionUIModifications();
     rebuildMetricsDashboard();
     loadAdminPhoneNumber();
     loadDefaultBrowserShell();
+
+    if (window.location.hash === '#access') {
+        openAuthPortal(null, 'authSection');
+    }
 
     // Check for password reset token in URL
     const urlParams = new URLSearchParams(window.location.search);
@@ -134,18 +177,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // Listen across tab domains for real-time administrative approvals from home.html
     window.addEventListener('storage', (e) => {
-        if (e.key === STORAGE_KEYS.SESSION || e.key === STORAGE_KEYS.MEMBERS_POOL || e.key === 'loans' || e.key === 'repayments' || e.key === 'disableBlurEffect' || e.key === STORAGE_KEYS.NOTIFICATIONS || e.key === 'memberNotificationsTrigger') {
-            if (e.key === 'disableBlurEffect' && e.newValue === 'true') {
-                const gate = document.getElementById("authBlurGate");
-                if (gate) {
-                    gate.style.display = "none";
-                    gate.remove();
-                }
-            }
+        if (e.key === STORAGE_KEYS.SESSION || e.key === STORAGE_KEYS.MEMBERS_POOL || e.key === 'loans' || e.key === 'repayments' || e.key === 'disableBlurEffect') {
             refreshStateSync();
-            if (e.key === STORAGE_KEYS.NOTIFICATIONS || e.key === 'memberNotificationsTrigger') {
-                synchronizeNotificationStreams();
-            }
         }
     });
 });
@@ -179,7 +212,11 @@ function initializeNavigationEngine() {
             }
             e.preventDefault();
             const targetSectionId = item.getAttribute("data-target");
-            
+            if (targetSectionId !== 'authSection' && !isApprovedMemberSession(CURRENT_SESSION)) {
+                openAuthPortal(null, 'authSection');
+                return;
+            }
+
             document.querySelectorAll(".nav-item").forEach(i => i.classList.remove("active"));
             item.classList.add("active");
 
@@ -221,7 +258,7 @@ async function handleMemberLogin(event) {
     const identity = document.getElementById("loginIdentity").value.trim();
     const pass = document.getElementById("loginPassword").value;
 
-    if (document.getElementById("settingSimulatedDelay").checked) {
+    if (document.getElementById("settingSimulatedDelay")?.checked) {
         await new Promise(r => setTimeout(r, 600));
     }
 
@@ -232,32 +269,40 @@ async function handleMemberLogin(event) {
         });
         
         const member = data.member || data;
-        CURRENT_SESSION = member;
-        localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(CURRENT_SESSION));
         document.getElementById("loginForm").reset();
+        const statusStr = String(member.status || '').toLowerCase();
+        const isApproved = statusStr === 'approved' || statusStr === 'active' || member.approved === true;
 
-        if (member.status === 'pending') {
+        if (statusStr === 'pending') {
+            forceAuthOnlyView('Pending member login was blocked from protected navigation.');
             postSystemLogToAdmin(`Pending account login attempted: ${member.full_name || member.name} (${member.email}).`, 'security');
-            evaluateSessionUIModifications();
             alert("Your membership is pending admin verification. Workspace access is locked.");
             return;
         }
 
-        if (member.status === 'denied') {
+        if (statusStr === 'denied' || statusStr === 'rejected') {
+            forceAuthOnlyView('Denied member login was blocked from protected navigation.');
             postSystemLogToAdmin(`Denied account login attempted: ${member.full_name || member.name} (${member.email}).`, 'security');
-            evaluateSessionUIModifications();
             alert("Access denied. Please approach an administrator for record clearance.");
             return;
         }
 
+        if (!isApproved) {
+            forceAuthOnlyView('Unapproved member login was blocked from protected navigation.');
+            alert("Your account is not approved for portal access yet.");
+            return;
+        }
+
+        CURRENT_SESSION = member;
+        localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(CURRENT_SESSION));
         postSystemLogToAdmin(`Access notification: ${member.full_name || member.name} initiated session login handshake.`, 'security');
         localStorage.setItem('disableBlurEffect', 'true');
-        localStorage.removeItem('sessionTimedOut');
-        localStorage.removeItem('sessionTimeoutTime');
+        localStorage.setItem('memberAccessGranted', 'true');
         await refreshStateSync();
         await loadAdminPhoneNumber();
         alert("Authentication successful. Welcome back!");
     } catch (error) {
+        forceAuthOnlyView('Member login failed; protected navigation remains locked.');
         alert(error.message || "Login failed. Please confirm credentials.");
     }
 }
@@ -376,7 +421,7 @@ async function handleMemberRegister(event) {
     const password = document.getElementById("regPassword").value;
     const pin = document.getElementById("regPin").value;
 
-    if (document.getElementById("settingSimulatedDelay").checked) {
+    if (document.getElementById("settingSimulatedDelay")?.checked) {
         await new Promise(r => setTimeout(r, 600));
     }
 
@@ -426,8 +471,13 @@ function evaluateSessionUIModifications() {
     const userBadge = document.getElementById("userBadge");
     const badgeUsername = document.getElementById("badgeUsername");
     const authLink = document.getElementById("navAuthLink");
+    applyMemberAccessBodyState(CURRENT_SESSION);
 
     if (!CURRENT_SESSION) {
+        const chatNameInput = document.getElementById("chatFullName");
+        const chatEmailInput = document.getElementById("chatEmail");
+        if (chatNameInput) chatNameInput.value = "";
+        if (chatEmailInput) chatEmailInput.value = "";
         if (banner) {
             banner.style.display = "flex";
             banner.className = "alert-banner warning";
@@ -450,6 +500,10 @@ function evaluateSessionUIModifications() {
 
     if (userBadge) userBadge.style.display = "flex";
     if (badgeUsername) badgeUsername.innerText = CURRENT_SESSION.full_name || CURRENT_SESSION.name || "Member";
+    const chatNameInput = document.getElementById("chatFullName");
+    const chatEmailInput = document.getElementById("chatEmail");
+    if (chatNameInput && !chatNameInput.value.trim()) chatNameInput.value = CURRENT_SESSION.full_name || CURRENT_SESSION.name || "";
+    if (chatEmailInput && !chatEmailInput.value.trim()) chatEmailInput.value = CURRENT_SESSION.email || "";
     
     if (authLink) {
         authLink.innerHTML = `<i class="fas fa-sign-out-alt"></i> Close Session`;
@@ -476,7 +530,7 @@ function evaluateSessionUIModifications() {
     } else {
         if (banner) banner.style.display = "none";
         setFunctionalSectionsLock(false);
-        // ✅ APPROVED — dissolve the blur protection gate
+        //  APPROVED - dissolve the blur protection gate
         dissolveAuthGate();
     }
 }
@@ -505,14 +559,18 @@ function logoutMember() {
     // Mark session as timed out
     localStorage.setItem('sessionTimedOut', 'true');
     localStorage.setItem('sessionTimeoutTime', Date.now().toString());
+    localStorage.removeItem(STORAGE_KEYS.SESSION);
+    localStorage.removeItem('disableBlurEffect');
+    localStorage.removeItem('memberAccessGranted');
     CURRENT_SESSION = null;
+    applyMemberAccessBodyState(null);
     
     // Show blur gate with timeout message
     showSessionTimeoutGate();
 }
 
 function showSessionTimeoutGate() {
-    const gate = document.getElementById('authBlurGate');
+    const gate = ensureAuthGateVisible();
     if (!gate) return;
     
     // Remove any existing message and update
@@ -559,6 +617,8 @@ function executeLogoutSequence(e) {
     if(e) e.preventDefault();
     if(confirm("Confirm security termination of active portal workspace session?")) {
         localStorage.removeItem(STORAGE_KEYS.SESSION);
+        localStorage.removeItem('disableBlurEffect');
+        localStorage.removeItem('memberAccessGranted');
         CURRENT_SESSION = null;
         window.location.reload();
     }
@@ -587,7 +647,7 @@ function dissolveAuthGate() {
 /**
  * openAuthPortal(e, sectionId)
  * Called from the blur gate buttons.
- * Hides the gate card (not the gate itself — keeps blur while auth section is open),
+ * Hides the gate card (not the gate itself - keeps blur while auth section is open),
  * scrolls to the auth section, and activates it.
  */
 function openAuthPortal(e, sectionId) {
@@ -614,14 +674,7 @@ function openAuthPortal(e, sectionId) {
  * ==========================================================================
  */
 function postSystemLogToAdmin(msg, category) {
-    let globalLogsRaw = localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS);
-    let globalLogs;
-    try {
-        globalLogs = JSON.parse(globalLogsRaw);
-    } catch (e) {
-        globalLogs = null;
-    }
-    if (!Array.isArray(globalLogs)) globalLogs = [];
+    let globalLogs = JSON.parse(localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS)) || [];
     globalLogs.push({
         id: 'LOG-' + Date.now(),
         message: msg,
@@ -632,14 +685,7 @@ function postSystemLogToAdmin(msg, category) {
 }
 
 function postApprovalRequestToAdmin(msg, category) {
-    let adminRaw = localStorage.getItem('adminNotifications');
-    let adminLogs;
-    try {
-        adminLogs = JSON.parse(adminRaw);
-    } catch (e) {
-        adminLogs = null;
-    }
-    if (!Array.isArray(adminLogs)) adminLogs = [];
+    let adminLogs = JSON.parse(localStorage.getItem('adminNotifications')) || [];
     adminLogs.unshift({
         id: 'ADMIN-' + Date.now(),
         message: msg,
@@ -668,112 +714,73 @@ async function apiGetMemberById(id) {
 }
 
 async function loadAdminPhoneNumber() {
-    // Load dynamic admin contact based on member's approver or fall back to system contact
-    try {
-        let url;
-        if (CURRENT_SESSION && CURRENT_SESSION.email) {
-            url = `${API_BASE_URL}/members/approver-contact?email=${encodeURIComponent(CURRENT_SESSION.email)}`;
-        } else {
-            // fallback route returning system admin when session not yet present
-            url = `${API_BASE_URL}/members/approver-contact`;
-        }
-
-        const response = await fetch(url);
-        if (!response.ok) throw new Error('Failed to load admin contact');
-        const approverData = await response.json();
-
-        // Normalise response (some routes return { data: {...} })
-        const payload = approverData.data || approverData || {};
-
-        ADMIN_PHONE = String(payload.admin_phone || payload.adminPhone || localStorage.getItem('currentAdminPhone') || '').trim();
-        if (ADMIN_PHONE) localStorage.setItem('currentAdminPhone', ADMIN_PHONE);
-
-        const adminNameDisplay = document.getElementById('adminNameDisplay');
-        const adminPhoneDisplay = document.getElementById('adminPhoneDisplay');
-        const adminEmailDisplay = document.getElementById('adminEmailDisplay');
-        const adminContactHint = document.getElementById('adminContactHint');
-
-        if (adminNameDisplay) adminNameDisplay.textContent = payload.admin_name || payload.adminName || 'System Admin';
-        if (adminPhoneDisplay) adminPhoneDisplay.textContent = ADMIN_PHONE || 'Not provided';
-        if (adminEmailDisplay) adminEmailDisplay.textContent = payload.admin_email || payload.adminEmail || 'Not provided';
-        if (adminContactHint) adminContactHint.textContent = ADMIN_PHONE ? `✓ ${payload.admin_name || payload.adminName || 'System'} is your assigned officer` : 'Admin contact details unavailable';
-    } catch (err) {
-        console.warn('Unable to load admin contact:', err);
-        const adminNameDisplay = document.getElementById('adminNameDisplay');
-        const adminPhoneDisplay = document.getElementById('adminPhoneDisplay');
-        const adminEmailDisplay = document.getElementById('adminEmailDisplay');
-        const adminContactHint = document.getElementById('adminContactHint');
-        if (adminNameDisplay) adminNameDisplay.textContent = 'System Admin';
-        if (adminPhoneDisplay) adminPhoneDisplay.textContent = 'Not provided';
-        if (adminEmailDisplay) adminEmailDisplay.textContent = 'Not provided';
-        if (adminContactHint) adminContactHint.textContent = 'Admin contact details unavailable';
-    }
-}
-
-/**
- * Open WhatsApp Web chat with the admin using the displayed phone number.
- * Falls back to a web.whatsapp.com URL with the cached message.
- */
-function openWhatsAppChatWithAdmin(e) {
-    if (e) e.preventDefault();
-    const input = document.getElementById('chatMessageInput');
-    const message = encodeURIComponent((input && input.value.trim()) || getCachedWhatsAppMessage());
-    const phone = ADMIN_PHONE || localStorage.getItem('currentAdminPhone') || '';
-    if (!phone) {
-        alert('Admin phone number is not available. Please try again later.');
+    // Load dynamic admin contact based on member's approver
+    if (!CURRENT_SESSION || !CURRENT_SESSION.email) {
+        console.warn('No active session to load admin contact');
         return;
     }
+    
+    try {
+        // Fetch member's approver details from backend
+        const response = await fetch(API_BASE_URL + '/members/approver-contact?email=' + encodeURIComponent(CURRENT_SESSION.email));
+        if (!response.ok) throw new Error('Failed to load admin contact');
+        
+        const raw = await response.json();
+        const approverData = raw.data || raw;
+        
+        const resolvedName = approverData.admin_name || 'System Admin';
+        const resolvedPhone = approverData.admin_phone || '0741943207';
+        const resolvedEmail = approverData.admin_email || 'admin@chama.local';
 
-    // Normalize phone: remove non-digits and ensure it begins with country code (fallback to +254 if unknown length)
-    let digits = phone.replace(/[^0-9]/g, '');
-    if (digits.length === 9) digits = '254' + digits; // assume local number without leading zero
-    if (digits.length === 10 && digits.startsWith('0')) digits = digits.slice(1);
-    const waUrl = `https://web.whatsapp.com/send?phone=${digits}&text=${message}`;
-
-    // Cache message for later use and open in new window
-    localStorage.setItem(WHATSAPP_CACHE_KEY, message);
-    window.open(waUrl, '_blank');
+        if (resolvedPhone) {
+            ADMIN_PHONE = String(resolvedPhone || '').trim();
+            localStorage.setItem('currentAdminPhone', ADMIN_PHONE);
+        }
+        
+        // Update the UI with admin details
+        const adminNameDisplay = document.getElementById('adminNameDisplay');
+        const adminPhoneDisplay = document.getElementById('adminPhoneDisplay');
+        const adminEmailDisplay = document.getElementById('adminEmailDisplay');
+        const adminContactHint = document.getElementById('adminContactHint');
+        
+        if (adminNameDisplay) adminNameDisplay.textContent = resolvedName;
+        if (adminPhoneDisplay) adminPhoneDisplay.textContent = resolvedPhone;
+        if (adminEmailDisplay) adminEmailDisplay.textContent = resolvedEmail;
+        if (adminContactHint) adminContactHint.textContent = `${resolvedName} is your assigned officer`;
+        
+    } catch (err) {
+        console.warn('Unable to load admin contact:', err);
+        const adminContactHint = document.getElementById('adminContactHint');
+        const adminNameDisplay = document.getElementById('adminNameDisplay');
+        const adminPhoneDisplay = document.getElementById('adminPhoneDisplay');
+        const adminEmailDisplay = document.getElementById('adminEmailDisplay');
+        ADMIN_PHONE = '0741943207';
+        if (adminNameDisplay) adminNameDisplay.textContent = 'System Admin';
+        if (adminPhoneDisplay) adminPhoneDisplay.textContent = '0741943207';
+        if (adminEmailDisplay) adminEmailDisplay.textContent = 'admin@chama.local';
+        if (adminContactHint) adminContactHint.textContent = 'System Admin is your assigned officer';
+    }
 }
 
 function synchronizeNotificationStreams() {
     const feed = document.getElementById("memberNotificationFeed");
     if (!feed) return;
 
-    let globalLogs = [];
-    try {
-        globalLogs = JSON.parse(localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS));
-        if (!Array.isArray(globalLogs)) globalLogs = [];
-    } catch (e) {
-        globalLogs = [];
-    }
-
-    const allowedTypes = ['meeting', 'loan', 'system', 'approval'];
-    const currentMemberId = CURRENT_SESSION ? String(CURRENT_SESSION.id) : null;
-
-    const filtered = globalLogs.filter(log => {
-        const matchesType = allowedTypes.includes(log.type);
-        const matchesMember = !log.memberId || log.memberId === 'all' || (currentMemberId && String(log.memberId) === currentMemberId);
-        return matchesType && matchesMember;
-    });
+    const globalLogs = JSON.parse(localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS)) || [];
+    const allowedTypes = ['meeting', 'loan'];
+    const filtered = globalLogs.filter(log => allowedTypes.includes(log.type));
 
     if (filtered.length === 0) {
         feed.innerHTML = `<div class="text-muted" style="text-align:center; padding-top:2rem;">No isolated membership updates present inside stream.</div>`;
         return;
     }
 
-    feed.innerHTML = filtered.map(log => {
-        let iconClass = 'fas fa-info-circle text-info';
-        if (log.type === 'meeting') iconClass = 'fas fa-video text-purple';
-        else if (log.type === 'loan') iconClass = 'fas fa-money-bill-wave text-success';
-        else if (log.type === 'approval') iconClass = 'fas fa-user-check text-orange';
-
-        return `
-            <div class="notification-item ${log.type || 'system'}">
-                <p><i class="${iconClass}"></i> ${log.message}</p>
-                <span class="notification-time">${log.timestamp || 'Live Trace'}</span>
-            </div>
-        `;
-    }).join('');
+    feed.innerHTML = filtered.reverse().map(log => `
+        <div class="notification-item ${log.type}">
+            <p><i class="${log.type === 'meeting' ? 'fas fa-video text-purple' : 'fas fa-money-bill-wave text-success'}"></i> ${log.message}</p>
+            <span class="notification-time">${log.timestamp || 'Live Trace'}</span>
+        </div>
+    `).join('');
 }
 
 /**
@@ -824,7 +831,7 @@ async function processLoanApplication(event) {
     const dur = parseInt(document.getElementById("loanDuration").value);
 
     promptForTransactionPin(async (pin) => {
-        if (document.getElementById("settingSimulatedDelay").checked) {
+        if (document.getElementById("settingSimulatedDelay")?.checked) {
             await new Promise(r => setTimeout(r, 500));
         }
 
@@ -878,7 +885,7 @@ async function processLoanSettlement(event) {
 
     if (!targetId || !CURRENT_SESSION) return;
 
-    if (document.getElementById("settingSimulatedDelay").checked) {
+    if (document.getElementById("settingSimulatedDelay")?.checked) {
         await new Promise(r => setTimeout(r, 500));
     }
 
@@ -968,17 +975,13 @@ function triggerLeaveGroup() {
 
 function postNotificationToChannels(msg, type) {
     let globalLogs = JSON.parse(localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS)) || [];
-    if (!Array.isArray(globalLogs)) globalLogs = [];
-    globalLogs.unshift({
+    globalLogs.push({
         id: 'SYS-' + Date.now(),
         message: msg,
         type: type,
-        memberId: CURRENT_SESSION ? CURRENT_SESSION.id : 'all',
         timestamp: new Date().toLocaleTimeString()
     });
     localStorage.setItem(STORAGE_KEYS.NOTIFICATIONS, JSON.stringify(globalLogs));
-    // Trigger notification sync in other tabs
-    localStorage.setItem('memberNotificationsTrigger', Date.now().toString());
     synchronizeNotificationStreams();
 }
 
@@ -1019,7 +1022,7 @@ function showToast(message, type = 'info') {
         min-width: 250px;
     `;
 
-    const icon = type === 'success' ? '✓' : type === 'error' ? '✕' : 'ℹ';
+    const icon = type === 'success' ? '' : type === 'error' ? '' : 'i';
     toastBox.innerHTML = `<span style="font-size: 18px;">${icon}</span><span>${message}</span>`;
     
     toastContainer.appendChild(toastBox);
@@ -1068,15 +1071,30 @@ function showToast(message, type = 'info') {
  */
 function openWhatsAppChatWithAdmin(e) {
     e.preventDefault();
-    const input = document.getElementById("chatMessageInput");
-    if (!input) return;
+    const nameInput = document.getElementById("chatFullName");
+    const emailInput = document.getElementById("chatEmail");
+    const subjectInput = document.getElementById("chatSubject");
+    const messageInput = document.getElementById("chatMessageInput");
+    if (!messageInput) return;
     
     if (!ADMIN_PHONE) {
         showToast('Admin phone number not available', 'error');
         return;
     }
 
-    const msg = input.value.trim();
+    const memberName = CURRENT_SESSION ? (CURRENT_SESSION.full_name || CURRENT_SESSION.name) : "Member";
+    const memberEmail = CURRENT_SESSION ? CURRENT_SESSION.email : "";
+    if (nameInput && !nameInput.value.trim()) nameInput.value = memberName;
+    if (emailInput && !emailInput.value.trim()) emailInput.value = memberEmail;
+
+    const fullName = (nameInput?.value || memberName).trim();
+    const email = (emailInput?.value || memberEmail).trim();
+    const subject = (subjectInput?.value || '').trim();
+    const msg = messageInput.value.trim();
+    if (!subject) {
+        showToast('Please enter a subject', 'error');
+        return;
+    }
     if (!msg) {
         showToast('Please type a message first', 'error');
         return;
@@ -1088,8 +1106,7 @@ function openWhatsAppChatWithAdmin(e) {
         return;
     }
 
-    const memberName = CURRENT_SESSION ? (CURRENT_SESSION.full_name || CURRENT_SESSION.name) : "Member";
-    const messagePreview = `From ${memberName}: ${msg}`;
+    const messagePreview = `From ${fullName}${email ? ' <' + email + '>' : ''}\nSubject: ${subject}\n\n${msg}`;
     WHATSAPP_MESSAGE_CACHE = messagePreview;
     localStorage.setItem(WHATSAPP_CACHE_KEY, messagePreview);
     const displayPhone = ADMIN_PHONE.trim().startsWith('+') ? ADMIN_PHONE.trim() : `+${normalized}`;
@@ -1100,7 +1117,8 @@ function openWhatsAppChatWithAdmin(e) {
     showToast(`Opening WhatsApp with ${displayPhone}...`, 'success');
     window.open(url, '_blank', 'noopener');
     
-    input.value = "";
+    if (subjectInput) subjectInput.value = "";
+    messageInput.value = "";
 }
 
 function showWhatsAppFrame(url) {
@@ -1139,11 +1157,11 @@ let SELECTED_BROWSER = 'chrome';
 
 function getBrowserHomeUrl() {
     const homeUrls = {
-        chrome: 'https://www.google.com/webhp?igu=1',
-        firefox: 'https://www.mozilla.org/en-US/firefox/new/',
-        edge: 'https://www.microsoft.com/edge',
-        opera: 'https://www.opera.com/',
-        brave: 'https://brave.com/'
+        chrome: 'about:blank',
+        firefox: 'about:blank',
+        edge: 'about:blank',
+        opera: 'about:blank',
+        brave: 'about:blank'
     };
     return homeUrls[SELECTED_BROWSER] || homeUrls.chrome;
 }
@@ -1167,9 +1185,7 @@ function loadDefaultBrowserShell() {
         selector.value = SELECTED_BROWSER;
         updateBrowserSelection();
     }
-    const homeUrl = getBrowserHomeUrl();
-    updateBrowserStatus('Loading Chrome by default...');
-    showWhatsAppFrame(homeUrl);
+    updateBrowserStatus('Internal communications ready. Fill the message form to send via WhatsApp.');
 }
 
 function openWhatsAppChat() {
@@ -1241,7 +1257,7 @@ function initAIAssistant() {
 
     const win = document.getElementById('aiChatWindow');
     if (win) {
-        win.innerHTML = '<div class="ai-bubble system">Hello — I\'m your AI assistant. Ask about your account, loans, or site features.</div>';
+        win.innerHTML = '<div class="ai-bubble system">Hello - I\'m your AI assistant. Ask about your account, loans, or site features.</div>';
         win.scrollTop = win.scrollHeight;
     }
 }
@@ -1275,7 +1291,7 @@ async function aiAssistantSend(event) {
             renderAIBubble('assistant', txt || 'AI backend returned an error.');
         }
     } catch (err) {
-        // Offline/fallback behaviour — simple, helpful reply
+        // Offline/fallback behaviour - simple, helpful reply
         const fallback = `Assistant (offline): I received your message: "${text}". Try asking: \"What is my loan status?\"`;
         renderAIBubble('assistant', fallback);
         console.warn('AI assistant proxy failed:', err);
@@ -1312,7 +1328,7 @@ function renderAIBubble(role, text) {
 function setAITyping(isTyping) {
     const banner = document.getElementById('aiStatusBanner');
     if (!banner) return;
-    banner.textContent = isTyping ? 'Assistant is typing ...' : 'Ready to assist.';
+    banner.textContent = isTyping ? 'Assistant is typing...' : 'Ready to assist.';
 }
 
 /**
@@ -1511,9 +1527,9 @@ async function submitExpense(event) {
     }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
+// 
 //  SESSION TIMEOUT (5 MINUTES INACTIVITY)
-// ═══════════════════════════════════════════════════════════════════════════
+// 
 (function() {
     let inactivityTimer;
     const TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
@@ -1537,4 +1553,3 @@ async function submitExpense(event) {
     document.addEventListener('click', resetTimer);
     document.addEventListener('scroll', resetTimer);
 })();
-

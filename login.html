@@ -3,10 +3,9 @@
 
 <head>
   <script src="utils/security.js"></script>
-  <script src="utils/clientBridge.js"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Money Management System - Login</title>
+  <title>Money Management System - Login</title>\
 
   <!-- Link to external CSS for login page styling -->
   <link rel="stylesheet" href="style/login.css">
@@ -53,14 +52,14 @@
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
           <h3 style="margin: 0; color: #fff;">Secure Account Recovery</h3>
           <button type="button" onclick="hideRecoveryUI()"
-            style="background: none; border: none; cursor: pointer; font-size: 16px; color: #ccc;">✕</button>
+            style="background: none; border: none; cursor: pointer; font-size: 16px; color: #ccc;"></button>
         </div>
 
         <div id="recoveryStep1">
           <p style="font-size: 13px; margin-bottom: 10px; color: #ccc;">Enter your registered email address to verify
             identity.</p>
           <div class="form-inputs" style="margin-bottom: 10px;">
-            <input type="email" id="recoveryEmail" required placeholder="Enter your account email"
+                        <input type="email" id="recoveryEmail" name="email" autocomplete="email" required placeholder="Enter your account email"
               style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid rgba(255,255,255,0.35); border-radius: 4px; background: rgba(255,255,255,0.12); color: #fff;">
             <button type="button" id="btnRequestReset" class="btn" onclick="requestPasswordReset(event)"
               style="width: 100%; margin-top: 10px; background: rgba(255,255,255,0.15); color: #fff; border: 1px solid rgba(255,255,255,0.4); border-radius: 8px; font-weight: 600;">Send

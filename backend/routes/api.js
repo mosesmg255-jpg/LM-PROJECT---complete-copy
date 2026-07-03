@@ -22,6 +22,9 @@ router.use('/expenses', require('./expenses_mysql'));
 // System Logs (Section 4)
 router.use('/logs', require('./system_logs_mysql'));
 
+// Verifications & Portal Config
+router.use('/verifications', require('./verifications_mysql'));
+
 // Treasurer Console (Section 2, items 1-7)
 router.use('/treasurer', require('./treasurer_mysql'));
 
@@ -36,5 +39,8 @@ router.use('/safeguard', require('./safeguard_mysql'));
 
 // App Settings (blur gate, etc.)
 router.use('/settings', require('./settings_mysql'));
+
+// Meeting Minutes Registry
+router.use('/minutes', require('./minutes_mysql'));
 
 module.exports = router;

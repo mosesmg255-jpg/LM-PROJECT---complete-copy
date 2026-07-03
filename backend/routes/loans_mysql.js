@@ -23,19 +23,55 @@ function loanDTO(l) {
 // POST /api/loans/create
 router.post('/create', async (req, res) => {
   try {
-    const { member_id, amount, duration, interest_rate, borrower_name, pin } = req.body || {};
-    if (!member_id || !amount || !pin) return fail(res, 400, 'Missing loan fields or security PIN');
+    const { member_id, amount, duration, interest_rate, borrower_name, pin, admin_override } = req.body || {};
+    if (!member_id || !amount) return fail(res, 400, 'Missing loan fields');
 
-    // Verify PIN
+    let borrowerNameClean = borrower_name;
+    let pinValid = false;
+
+    // Admin/Treasurer direct assignment - skip PIN verification
+    if (admin_override) {
+      pinValid = true;
+    }
+
+    // Check members table first
     const member = await Member.findByPk(member_id);
-    if (!member || !member.transaction_pin) return fail(res, 401, 'Invalid member or missing security PIN');
-    
-    const isMatch = await bcrypt.compare(String(pin), member.transaction_pin);
-    if (!isMatch) return fail(res, 403, 'Incorrect Security PIN');
+    if (member) {
+      if (!pinValid && pin && member.transaction_pin) {
+        pinValid = await bcrypt.compare(String(pin), member.transaction_pin);
+      }
+      if (!borrowerNameClean) borrowerNameClean = member.full_name;
+    }
+
+    // Fallback to approved_members
+    if (!pinValid && pin) {
+      const [approved] = await sequelize.query(
+        `SELECT full_name, password FROM approved_members WHERE id = :id LIMIT 1`,
+        { replacements: { id: member_id } }
+      );
+      if (approved.length) {
+        if (!borrowerNameClean) borrowerNameClean = approved[0].full_name;
+        if (approved[0].password) {
+          pinValid = await bcrypt.compare(String(pin), approved[0].password);
+        }
+      }
+    }
+
+    // If no admin_override and no valid pin, also try to resolve borrower name
+    if (!pinValid && !admin_override) {
+      if (!borrowerNameClean) {
+        const [approved] = await sequelize.query(
+          `SELECT full_name FROM approved_members WHERE id = :id LIMIT 1`,
+          { replacements: { id: member_id } }
+        );
+        if (approved.length) borrowerNameClean = approved[0].full_name;
+      }
+      return fail(res, 403, 'Missing or incorrect security PIN');
+    }
 
     const loan = await Loan.create({
       borrower_id: Number(member_id),
-      borrower_name: String(borrower_name || 'Member'),
+      borrower_name: String(borrowerNameClean || 'Member'),
       amount: Number(amount),
       duration: duration ? Number(duration) : 0,
       interest_rate: interest_rate ? Number(interest_rate) : 0,
@@ -138,36 +174,6 @@ router.delete('/drop-many', async (req, res) => {
   } catch (e) {
     console.error('[loans/drop-many]', e);
     return fail(res, 500, 'System error dropping loans');
-  }
-});
-
-// POST /api/loans/restore  { record, password }
-router.post('/restore', async (req, res) => {
-  try {
-    const { record, password } = req.body || {};
-    if (!record || !password) return fail(res, 400, 'Missing restore payload or admin password');
-
-    const [admins] = await sequelize.query(
-      `SELECT password_hash FROM admins LIMIT 1`
-    );
-    if (!admins || admins.length === 0) return fail(res, 403, 'No admin account found');
-
-    const isValidAdmin = await bcrypt.compare(String(password), admins[0].password_hash);
-    if (!isValidAdmin) return fail(res, 401, 'Incorrect admin password');
-
-    const loan = await Loan.create({
-      borrower_id: Number(record.borrower_id) || 0,
-      borrower_name: String(record.borrower_name || 'Member'),
-      amount: Number(record.amount || 0),
-      duration: Number(record.duration || 0),
-      interest_rate: Number(record.interest_rate || 0),
-      status: String(record.status || 'Active')
-    });
-
-    return ok(res, loanDTO(loan));
-  } catch (e) {
-    console.error('[loans/restore]', e);
-    return fail(res, 500, 'System error restoring loan');
   }
 });
 

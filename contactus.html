@@ -5,7 +5,7 @@
   <script src="utils/security.js"></script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Contact Us – Community Connect Group</title>
+  <title>Contact Us - Community Connect Group</title>
   <meta name="description" content="Get in touch with the Community Connect Group. We'd love to hear from you." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -126,6 +126,37 @@
     .nav-links li a.active {
       background: #F28C00;
       color: #fff;
+    }
+
+    .nav-search {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(255, 255, 255, 0.09);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 999px;
+      padding: 5px 16px;
+      flex-shrink: 0;
+    }
+
+    .nav-search svg {
+      width: 13px;
+      height: 13px;
+      stroke: rgba(255, 255, 255, 0.50);
+    }
+
+    .nav-search input {
+      background: transparent;
+      border: none;
+      outline: none;
+      color: #fff;
+      font-size: 0.68rem;
+      font-family: inherit;
+      width: 110px;
+    }
+
+    .nav-search input::placeholder {
+      color: rgba(255, 255, 255, 0.35);
     }
 
     .page-wrapper {
@@ -332,6 +363,10 @@
       .contact-wrap {
         grid-template-columns: 1fr;
       }
+
+      .nav-search {
+        display: none;
+      }
     }
   </style>
 </head>
@@ -358,6 +393,14 @@
       <li><a href="contactus.html" class="active" id="nav-contact">Contact Us</a></li>
       <li><a href="faq.html" id="nav-faq">FAQ</a></li>
     </ul>
+    <div class="nav-search" role="search">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+        aria-hidden="true">
+        <circle cx="11" cy="11" r="8" />
+        <line x1="21" y1="21" x2="16.65" y2="16.65" />
+      </svg>
+      <input type="text" placeholder="Search..." aria-label="Search" />
+    </div>
   </nav>
 
   <main class="page-wrapper">
@@ -370,21 +413,29 @@
       <!-- Info -->
       <div class="contact-info">
         <div class="info-item">
-          <span class="info-icon">📍</span>
+          <span class="info-icon"></span>
           <div>
             <h4>Our Location</h4>
             <p>Community Hall, 45 Unity Avenue,<br />Nairobi, Kenya</p>
           </div>
         </div>
         <div class="info-item">
-          <span class="info-icon">📞</span>
+          <span class="info-icon"></span>
           <div>
             <h4>Phone</h4>
-            <p>+254 796517809<br />Mon–Sat, 8am – 6pm</p>
+            <p>+254 796517809<br />Mon-Sat, 8am - 6pm</p>
           </div>
         </div>
         <div class="info-item">
-          <span class="info-icon">📅</span>
+          <span class="info-icon"></span>
+          <div>
+            <h4>Email</h4>
+            <p><a href="mailto:officialmugomoses@gmail.com"
+                style="color:rgba(255,255,255,0.72);text-decoration:none;">Email Us</a></p>
+          </div>
+        </div>
+        <div class="info-item">
+          <span class="info-icon"></span>
           <div>
             <h4>Meeting Days</h4>
             <p>Every Saturday at 9:00 AM<br />Community Hall, Main Hall A</p>
@@ -400,7 +451,7 @@
         </div>
         <div class="form-group">
           <label for="c-email">Email Address</label>
-          <input type="email" id="c-email" name="from_email" placeholder="your@email.com" required />
+          <input type="email" id="c-email" name="from_email" autocomplete="email" placeholder="your@email.com" required />
         </div>
         <div class="form-group">
           <label for="c-subject">Subject</label>
@@ -408,19 +459,19 @@
         </div>
         <div class="form-group">
           <label for="c-message">Message</label>
-          <textarea id="c-message" name="message" rows="5" placeholder="Write your message here…" required></textarea>
+          <textarea id="c-message" name="message" rows="5" placeholder="Write your message here..." required></textarea>
         </div>
         <button type="submit" class="submit-btn" id="submit-contact">Send Message</button>
       </form>
     </div>
 
-    <a href="laddingpage.html" class="back-btn">← Back to Home</a>
+    <a href="laddingpage.html" class="back-btn"><- Back to Home</a>
   </main>
 
   <!-- EmailJS SDK -->
   <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
   <script>
-    // ─── EmailJS Configuration ────────────────────────────────────────────────
+    //  EmailJS Configuration 
     // Replace the three placeholders below after setting up your EmailJS account
     // (see instructions printed in the console or in the README)
     const EMAILJS_PUBLIC_KEY  = 'TlH6osvAnSZ29aZ0W';   // Account > API Keys
@@ -446,18 +497,18 @@
           '  4. Replace YOUR_PUBLIC_KEY, YOUR_SERVICE_ID, YOUR_TEMPLATE_ID in contactus.html',
           'color:#F28C00;font-size:13px'
         );
-        alert('⚙️ EmailJS not configured yet.\nCheck the browser console (F12) for setup instructions.');
+        alert(' EmailJS not configured yet.\nCheck the browser console (F12) for setup instructions.');
         return;
       }
 
       // Show loading state
-      btn.textContent = '⏳ Sending…';
+      btn.textContent = ' Sending...';
       btn.disabled    = true;
       btn.style.background = '#888';
 
       try {
         await emailjs.sendForm(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, form);
-        btn.textContent      = '✓ Message Sent!';
+        btn.textContent      = ' Message Sent!';
         btn.style.background = '#2ecc71';
         form.reset();
         setTimeout(() => {
@@ -467,7 +518,7 @@
         }, 4000);
       } catch (err) {
         console.error('[EmailJS] Send failed:', err);
-        btn.textContent      = '✗ Failed – Try Again';
+        btn.textContent      = ' Failed - Try Again';
         btn.style.background = '#e74c3c';
         btn.disabled         = false;
         setTimeout(() => {

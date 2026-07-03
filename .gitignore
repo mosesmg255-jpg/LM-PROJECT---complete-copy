@@ -3,5 +3,3 @@ node_modules/
 .agent/
 .deep-copilot/
 backend/node_modules/
-backend/uploads/
-logs/

@@ -2,11 +2,10 @@
 <html lang="en">
 <head>
   <script src="utils/security.js"></script>
-  <script src="utils/clientBridge.js"></script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Community Connect Group – Unite. Grow. Thrive.</title>
-  <meta name="description" content="Welcome to the Community Connect Group – promoting personal wellness, community savings, and mutual social support for all." />
+  <title>Community Connect Group - Unite. Grow. Thrive.</title>
+  <meta name="description" content="Welcome to the Community Connect Group - promoting personal wellness, community savings, and mutual social support for all." />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -22,9 +21,9 @@
       overflow: hidden;
     }
 
-    /* ═══════════════════════════════════════
+    /* 
        BLURRED BACKGROUND CAROUSEL
-    ═══════════════════════════════════════ */
+     */
     #bg-carousel {
       position: fixed;
       inset: 0;
@@ -36,11 +35,11 @@
       inset: 0;
       background-size: cover;
       background-position: center;
-      /* slightly visible — reduced blur, more brightness */
+      /* slightly visible - reduced blur, more brightness */
       filter: blur(7px) brightness(0.52) saturate(1.1);
       transform: scale(1.07);
       opacity: 0;
-      /* slower transition — 2.5s fade */
+      /* slower transition - 2.5s fade */
       transition: opacity 2.5s ease, transform 18s ease-out;
       will-change: opacity, transform;
     }
@@ -61,9 +60,9 @@
       pointer-events: none;
     }
 
-    /* ═══════════════════════════════════════
+    /* 
        FRAME
-    ═══════════════════════════════════════ */
+     */
     #canvas {
       position: relative;
       z-index: 2;
@@ -89,20 +88,18 @@
       background: transparent;
     }
 
-    /* ═══════════════════════════════════════
+    /* 
        NAV BAR
-    ═══════════════════════════════════════ */
+     */
     #navbar {
       position: absolute;
       top: 0; left: 0; right: 0;
       z-index: 50;
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
-      justify-content: center;
-      gap: 10px;
-      padding: 0 18px;
-      min-height: 62px;
+      justify-content: space-between;
+      padding: 0 36px;
+      height: 62px;
       background: rgba(6,6,6,0.65);
       backdrop-filter: blur(20px);
       -webkit-backdrop-filter: blur(20px);
@@ -110,8 +107,6 @@
     }
 
     .nav-logo-wrap {
-      position: absolute;
-      left: 18px;
       display: flex;
       align-items: center;
       gap: 10px;
@@ -139,15 +134,8 @@
     .nav-links {
       display: flex;
       align-items: center;
-      justify-content: center;
       gap: 4px;
       list-style: none;
-      width: min(100%, 780px);
-      margin: 0 auto;
-      flex-wrap: wrap;
-      overflow-x: auto;
-      -webkit-overflow-scrolling: touch;
-      padding: 0 10px;
     }
     .nav-links li a {
       font-size: 0.68rem;
@@ -155,18 +143,16 @@
       letter-spacing: 0.09em;
       color: rgba(255,255,255,0.72);
       text-decoration: none;
-      padding: 6px 14px;
+      padding: 6px 15px;
       border-radius: 999px;
       transition: color 0.2s, background 0.2s;
       text-transform: uppercase;
       white-space: nowrap;
-      flex: 0 1 auto;
-      min-width: 0;
     }
     .nav-links li a:hover { color: #fff; background: rgba(255,255,255,0.10); }
     .nav-links li a.active { background: #F28C00; color: #fff; }
 
-    /* ── Auth CTA button (replaces search box) ── */
+    /*  Auth CTA button (replaces search box)  */
     .nav-auth-btn {
       display: inline-flex;
       align-items: center;
@@ -192,10 +178,16 @@
       box-shadow: 0 8px 28px rgba(242,140,0,0.60);
     }
     .nav-auth-btn svg { width: 14px; height: 14px; stroke: #fff; flex-shrink: 0; }
+    .hero-auth-btn {
+      margin-bottom: 14px;
+      padding: 13px 42px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+    }
 
-    /* ═══════════════════════════════════════
+    /* 
        CENTERED MAIN CONTENT
-    ═══════════════════════════════════════ */
+     */
     #content-layer {
       position: absolute;
       inset: 62px 0 60px 0;
@@ -274,7 +266,7 @@
       text-shadow: 0 2px 16px rgba(0,0,0,0.85);
     }
 
-    /* Quote boxes — side by side */
+    /* Quote boxes - side by side */
     .quotes-row {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -303,8 +295,7 @@
     .quote-box em { color: rgba(255,255,255,0.42); font-style: normal; }
 
     /* CTA */
-    .cta-btn,
-    .login-btn {
+    .cta-btn {
       display: inline-block;
       padding: 12px 44px;
       background: #F28C00;
@@ -318,19 +309,16 @@
       cursor: pointer;
       transition: background 0.22s, transform 0.18s, box-shadow 0.22s;
       box-shadow: 0 4px 24px rgba(242,140,0,0.45);
-      margin-top: 18px;
     }
-    .cta-btn:hover,
-    .login-btn:hover {
+    .cta-btn:hover {
       background: #E07800;
       transform: translateY(-3px);
       box-shadow: 0 10px 32px rgba(242,140,0,0.60);
     }
 
-
-    /* ═══════════════════════════════════════
+    /* 
        DOTS ONLY (no buttons, no counter)
-    ═══════════════════════════════════════ */
+     */
     #carousel-controls {
       position: absolute;
       bottom: 18px;
@@ -358,9 +346,9 @@
       border-radius: 4px;
     }
 
-    /* ═══════════════════════════════════════
+    /* 
        RESPONSIVE
-    ═══════════════════════════════════════ */
+     */
     @media (max-width: 780px) {
       html, body { overflow: auto; }
       #canvas { height: auto; min-height: 100vh; }
@@ -368,18 +356,14 @@
       #bg-carousel, #bg-overlay { position: fixed; }
       #content-layer { position: relative; inset: unset; padding: 80px 24px 80px; }
       .quotes-row { grid-template-columns: 1fr; }
-      .nav-auth-btn { display: none; }
+      .nav-auth-btn { display: inline-flex; }
       .motto-script { font-size: 2rem; }
-      .nav-brand { font-size: 0.55rem; max-width: 110px; line-height: 1.1; }
-      .nav-links li a { padding: 6px 10px; font-size: 0.62rem; }
-      .nav-links { width: 100%; justify-content: center; }
-      .nav-logo-wrap { left: 14px; }
     }
   </style>
 </head>
 <body>
 
-<!-- ══════ BLURRED BACKGROUND SLIDES (people & community) ══════ -->
+<!--  BLURRED BACKGROUND SLIDES (people & community)  -->
 <div id="bg-carousel" aria-hidden="true">
   <!-- Community group meeting -->
   <div class="bg-slide active" style="background-image:url('https://images.unsplash.com/photo-1529156069898-49953e39b3ac?w=1600&q=85&fit=crop')"></div>
@@ -400,7 +384,7 @@
 </div>
 <div id="bg-overlay" aria-hidden="true"></div>
 
-<!-- ══════ FRAME ══════ -->
+<!--  FRAME  -->
 <div id="canvas">
   <div id="mockup">
 
@@ -423,6 +407,7 @@
         <li><a href="contactus.html"   id="nav-contact">Contact Us</a></li>
         <li><a href="faq.html"         id="nav-faq">FAQ</a></li>
       </ul>
+
     </nav>
 
     <!-- CENTERED CONTENT -->
@@ -446,20 +431,28 @@
         <div class="quotes-row">
           <div class="quote-box" id="quote-1">
             "Believe you can and you're halfway there."
-            <em>– Theodore Roosevelt</em>
+            <em>- Theodore Roosevelt</em>
           </div>
           <div class="quote-box" id="quote-2">
             "Alone we can do so little; together we can do so much."
-            <em>– Helen Keller</em>
+            <em>- Helen Keller</em>
           </div>
         </div>
 
-        <button class="login-btn" id="cta-login" onclick="window.location.href='member.html#authSection'">Login / Sign In</button>
+        <a href="member.html#access" class="nav-auth-btn hero-auth-btn" id="hero-login-btn" title="Open Access Portal">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>
+            <polyline points="10 17 15 12 10 7"/>
+            <line x1="15" y1="12" x2="3" y2="12"/>
+          </svg>
+          Login / Sign In
+        </a>
         <button class="cta-btn" id="cta-know-more" onclick="window.location.href='about.html'">Know More</button>
+
       </div>
     </div>
 
-    <!-- DOTS ONLY — no buttons, no counter -->
+    <!-- DOTS ONLY - no buttons, no counter -->
     <div id="carousel-controls" role="group" aria-label="Slideshow indicators"></div>
 
   </div>
@@ -470,7 +463,7 @@
   'use strict';
 
   const TOTAL      = 8;
-  const AUTO_DELAY = 9000;   // 9 seconds — slow, images clearly visible
+  const AUTO_DELAY = 9000;   // 9 seconds - slow, images clearly visible
 
   const slides  = Array.from(document.querySelectorAll('.bg-slide'));
   const dotsEl  = document.getElementById('carousel-controls');
@@ -519,19 +512,11 @@
   if (localStorage.getItem('disableBlurEffect') === 'true') {
       slides.forEach(slide => slide.style.filter = 'none');
   } else {
-      fetch('/api/settings/blur')
-          .then(res => res.json())
-          .then(data => {
-              if (data.blurEnabled === false) {
-                  slides.forEach(slide => slide.style.filter = 'none');
-              } else {
-                  slides.forEach(slide => slide.style.filter = 'blur(7px) brightness(0.52) saturate(1.1)');
-              }
-          })
-          .catch(err => {
-              console.error('Blur status fetch failed, preserving landing blur:', err);
-              slides.forEach(slide => slide.style.filter = 'blur(7px) brightness(0.52) saturate(1.1)');
-          });
+      fetch('/api/settings/blur').then(res => res.json()).then(data => {
+          if (data.blurEnabled === false) {
+              slides.forEach(slide => slide.style.filter = 'none');
+          }
+      }).catch(err => console.error(err));
   }
 
   resetTimer();

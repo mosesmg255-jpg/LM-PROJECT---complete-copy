@@ -4,8 +4,8 @@
   <script src="utils/security.js"></script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FAQ – Community Connect Group</title>
-  <meta name="description" content="Frequently asked questions about the Community Connect Group — membership, savings, and events." />
+  <title>FAQ - Community Connect Group</title>
+  <meta name="description" content="Frequently asked questions about the Community Connect Group - membership, savings, and events." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800;900&family=Great+Vibes&display=swap" rel="stylesheet" />
@@ -25,6 +25,10 @@
     .nav-links li a { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.09em; color: rgba(255,255,255,0.72); text-decoration: none; padding: 6px 15px; border-radius: 999px; transition: color 0.2s, background 0.2s; text-transform: uppercase; white-space: nowrap; }
     .nav-links li a:hover { color: #fff; background: rgba(255,255,255,0.10); }
     .nav-links li a.active { background: #F28C00; color: #fff; }
+    .nav-search { display: flex; align-items: center; gap: 8px; background: rgba(255,255,255,0.09); border: 1px solid rgba(255,255,255,0.18); border-radius: 999px; padding: 5px 16px; flex-shrink: 0; }
+    .nav-search svg { width: 13px; height: 13px; stroke: rgba(255,255,255,0.50); }
+    .nav-search input { background: transparent; border: none; outline: none; color: #fff; font-size: 0.68rem; font-family: inherit; width: 110px; }
+    .nav-search input::placeholder { color: rgba(255,255,255,0.35); }
 
     .page-wrapper { position: relative; z-index: 2; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 90px 48px 48px; text-align: center; }
     .page-tag { font-size: 0.60rem; font-weight: 800; letter-spacing: 0.22em; color: #F28C00; text-transform: uppercase; margin-bottom: 12px; text-shadow: 0 0 20px rgba(242,140,0,0.6); }
@@ -56,7 +60,7 @@
     .back-btn { display: inline-block; padding: 11px 38px; background: #F28C00; color: #fff; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.15em; text-transform: uppercase; border-radius: 999px; border: none; cursor: pointer; text-decoration: none; transition: background 0.22s, transform 0.18s, box-shadow 0.22s; box-shadow: 0 4px 24px rgba(242,140,0,0.40); }
     .back-btn:hover { background: #E07800; transform: translateY(-2px); box-shadow: 0 8px 28px rgba(242,140,0,0.55); }
 
-    @media(max-width:700px){ .page-wrapper{padding:80px 22px 40px;} }
+    @media(max-width:700px){ .page-wrapper{padding:80px 22px 40px;} .nav-search{display:none;} }
   </style>
 </head>
 <body>
@@ -80,6 +84,12 @@
     <li><a href="contactus.html" id="nav-contact">Contact Us</a></li>
     <li><a href="faq.html" class="active" id="nav-faq">FAQ</a></li>
   </ul>
+  <div class="nav-search" role="search">
+    <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+    </svg>
+    <input type="text" placeholder="Search..." aria-label="Search" />
+  </div>
 </nav>
 
 <main class="page-wrapper">
@@ -93,15 +103,15 @@
     <div class="faq-item">
       <button class="faq-q" aria-expanded="false">
         How do I become a member of the Community Connect Group?
-        <span class="arrow">▼</span>
+        <span class="arrow"></span>
       </button>
-      <div class="faq-a"><p>Simply attend one of our Saturday meetings and fill in a membership application form. Membership is open to all — there are no restrictions based on age, background, or fitness level. A small joining fee applies.</p></div>
+      <div class="faq-a"><p>Simply attend one of our Saturday meetings and fill in a membership application form. Membership is open to all - there are no restrictions based on age, background, or fitness level. A small joining fee applies.</p></div>
     </div>
 
     <div class="faq-item">
       <button class="faq-q" aria-expanded="false">
         How does the community savings program work?
-        <span class="arrow">▼</span>
+        <span class="arrow"></span>
       </button>
       <div class="faq-a"><p>Members make agreed monthly contributions into a shared savings pool. At set intervals, members may apply to withdraw funds or receive disbursements. All transactions are recorded and transparent to the group.</p></div>
     </div>
@@ -109,7 +119,7 @@
     <div class="faq-item">
       <button class="faq-q" aria-expanded="false">
         Are there membership fees?
-        <span class="arrow">▼</span>
+        <span class="arrow"></span>
       </button>
       <div class="faq-a"><p>Yes, there is a one-time registration fee and a small monthly contribution to cover group administration and event costs. Exact amounts are reviewed by members annually and agreed upon democratically.</p></div>
     </div>
@@ -117,7 +127,7 @@
     <div class="faq-item">
       <button class="faq-q" aria-expanded="false">
         Can I bring a guest to a meeting?
-        <span class="arrow">▼</span>
+        <span class="arrow"></span>
       </button>
       <div class="faq-a"><p>Absolutely! Prospective members are welcome to attend two meetings as guests before deciding to join. Please notify the group secretary at least 48 hours in advance.</p></div>
     </div>
@@ -125,7 +135,7 @@
     <div class="faq-item">
       <button class="faq-q" aria-expanded="false">
         How often do you meet and where?
-        <span class="arrow">▼</span>
+        <span class="arrow"></span>
       </button>
       <div class="faq-a"><p>We meet every Saturday at 9:00 AM at the Community Hall, 45 Unity Avenue, Nairobi. Special events and wellness activities are scheduled separately throughout the month.</p></div>
     </div>
@@ -133,7 +143,7 @@
     <div class="faq-item">
       <button class="faq-q" aria-expanded="false">
         Can I apply for a micro-loan as a member?
-        <span class="arrow">▼</span>
+        <span class="arrow"></span>
       </button>
       <div class="faq-a"><p>Yes. Members in good standing (minimum 3 months) may apply for short-term micro-loans from the group fund. Applications are reviewed and approved by the loan management committee at each monthly meeting.</p></div>
     </div>
@@ -141,14 +151,14 @@
     <div class="faq-item">
       <button class="faq-q" aria-expanded="false">
         What wellness activities are available?
-        <span class="arrow">▼</span>
+        <span class="arrow"></span>
       </button>
       <div class="faq-a"><p>We organise weekly group runs, yoga sessions, health talks, and nutrition workshops. All activities are free for members. We welcome all fitness levels and always adapt activities to be inclusive.</p></div>
     </div>
 
   </div>
 
-  <a href="laddingpage.html" class="back-btn">← Back to Home</a>
+  <a href="laddingpage.html" class="back-btn"><- Back to Home</a>
 </main>
 
 <script>

@@ -24,6 +24,7 @@ module.exports = (sequelize) =>
         index: true
       },
       transaction_pin: { type: DataTypes.STRING(255), allowNull: true },
+      security_pin: { type: DataTypes.STRING(10), allowNull: true },
       approved: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
 
       created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW }

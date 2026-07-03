@@ -30,7 +30,7 @@ body {
     background-color: var(--bg-dark-core);
     color: var(--text-main);
     font-family: var(--font-stack);
-    overflow-x: hidden;
+    overflow-x: auto;
     min-height: 100vh;
 }
 
@@ -106,6 +106,80 @@ hr {
     padding: 0.5rem 1rem;
     border-radius: 50px;
     font-weight: 500;
+}
+
+.member-message-form {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding: 22px 18px 20px;
+    border-top: 1px solid rgba(255, 145, 0, 0.28);
+    background:
+        radial-gradient(circle at 18% 12%, rgba(255, 145, 0, 0.08), transparent 34%),
+        rgba(0, 0, 0, 0.22);
+    border-radius: 0 0 12px 12px;
+}
+
+.member-message-field {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.member-message-field label {
+    color: rgba(255, 255, 255, 0.62);
+    font-size: 0.78rem;
+    font-weight: 800;
+    letter-spacing: 0;
+    text-transform: uppercase;
+}
+
+.member-message-field input,
+.member-message-field textarea {
+    width: 100%;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-main);
+    padding: 14px 16px;
+    font: inherit;
+    outline: none;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.member-message-field textarea {
+    resize: vertical;
+    min-height: 128px;
+}
+
+.member-message-field input:focus,
+.member-message-field textarea:focus {
+    border-color: rgba(255, 145, 0, 0.72);
+    background: rgba(255, 255, 255, 0.09);
+    box-shadow: 0 0 0 3px rgba(255, 145, 0, 0.12);
+}
+
+.member-message-submit {
+    width: 100%;
+    border: 0;
+    border-radius: 8px;
+    background: #ff9500;
+    color: #fff;
+    padding: 16px 18px;
+    font-size: 0.82rem;
+    font-weight: 900;
+    letter-spacing: 0;
+    text-transform: uppercase;
+    cursor: pointer;
+    overflow: auto;
+    box-shadow: 0 10px 24px rgba(255, 145, 0, 0.25);
+    transition: transform 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+}
+
+.member-message-submit:hover {
+    background: #ff8500;
+    transform: translateY(-1px);
+    box-shadow: 0 14px 30px rgba(255, 145, 0, 0.34);
 }
 
 /* ==========================================================================
@@ -312,7 +386,7 @@ hr {
     background-color: var(--bg-dark-core);
     border-radius: 8px;
     border: 1px solid var(--bg-dark-accent);
-    overflow: hidden;
+    overflow: auto;
     margin-top: 1rem;
 }
 
@@ -375,65 +449,6 @@ hr {
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
-}
-
-.chat-widget-panel {
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-    background: rgba(255,255,255,0.03);
-    padding: 1rem;
-    border-top: 1px solid rgba(255,255,255,0.08);
-}
-
-.chat-widget-controls {
-    display: flex;
-    gap: 0.75rem;
-    flex-wrap: wrap;
-    align-items: center;
-}
-
-.chat-widget-input {
-    flex: 1 1 240px;
-    min-width: 0;
-    background: rgba(255,255,255,0.04);
-    border: 1px solid rgba(255,255,255,0.12);
-    border-radius: 10px;
-    padding: 0.95rem 1rem;
-    color: var(--text-main);
-    font-size: 0.95rem;
-}
-
-.chat-widget-input::placeholder {
-    color: rgba(255,255,255,0.6);
-}
-
-.chat-widget-submit {
-    flex: 0 0 auto;
-    padding: 0.95rem 1.2rem;
-    border-radius: 10px;
-    border: none;
-    background: linear-gradient(135deg, #25D366 0%, #128C7E 100%);
-    color: #fff;
-    font-size: 0.95rem;
-    font-weight: 700;
-    cursor: pointer;
-    transition: transform 0.18s ease, box-shadow 0.18s ease;
-}
-
-.chat-widget-submit:hover {
-    transform: translateY(-1px);
-    box-shadow: 0 8px 22px rgba(37,211,102,0.25);
-}
-
-@media (max-width: 780px) {
-    .chat-widget-controls {
-        flex-direction: column;
-    }
-    .chat-widget-input,
-    .chat-widget-submit {
-        width: 100%;
-    }
 }
 
 .chat-bubble {
@@ -548,7 +563,7 @@ hr {
     border: 1px solid rgba(32, 33, 36, 0.18);
     background: #ffffff;
     border-radius: 14px;
-    overflow: hidden;
+    overflow: auto;
     min-height: 600px;
     max-height: none;
     height: auto;
@@ -680,8 +695,6 @@ hr {
 
 .notification-item.meeting { border-left-color: var(--purple); }
 .notification-item.loan { border-left-color: var(--success); }
-.notification-item.system { border-left-color: var(--primary); }
-.notification-item.approval { border-left-color: var(--warning); }
 
 .notification-time {
     display: block;
@@ -903,7 +916,7 @@ input:focus, select:focus {
 }
 
 /* ==========================================================================
-   AUTH BLUR GATE — Full-page protection overlay (member & home portals)
+   AUTH BLUR GATE a" Full-page protection overlay (member & home portals)
    ========================================================================== */
 
 /* The frosted-glass shield covering all page content */
@@ -1062,3 +1075,25 @@ input:focus, select:focus {
 .light-mode .progress-panel { background: #fff !important; }
 .light-mode #repaymentProgressBar { border: 1px solid #ccc !important; }
 
+/* PERSISTENT BLUR GATE STYLING FOR UNAUTHENTICATED USERS */
+body.not-logged-in .content-section:not(#authSection),
+body.not-approved .content-section:not(#authSection) {
+    filter: blur(15px) grayscale(50%);
+    pointer-events: none;
+    opacity: 0.3;
+    transition: filter 0.4s ease, opacity 0.4s ease;
+}
+
+body.not-logged-in .sidebar .nav-item:not(#navAuthLink),
+body.not-approved .sidebar .nav-item:not(#navAuthLink) {
+    pointer-events: none;
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+body.not-logged-in .top-header .action-btn,
+body.not-approved .top-header .action-btn {
+    pointer-events: none;
+    opacity: 0.4;
+    filter: blur(2px);
+}

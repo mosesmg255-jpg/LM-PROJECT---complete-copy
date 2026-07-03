@@ -9,6 +9,17 @@
       transition: background 0.3s, color 0.3s, font-size 0.2s;
     }
 
+    button,
+    .action-btn,
+    .btn-db,
+    .btn-del,
+    .sg-submit-btn,
+    .safeguard-trigger-btn {
+      overflow: auto;
+      max-width: 100%;
+      touch-action: manipulation;
+    }
+
     /* Hide legacy top navbar (replaced by sidebar layout) */
     .navbar {
       display: none;
@@ -33,18 +44,44 @@
       font-family: inherit;
     }
 
+    .header-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .header-title-wrap h1 {
+      margin: 0;
+      min-width: 0;
+    }
+
+    .sidebar-toggle {
+      display: none;
+      border: 1px solid rgba(0,224,255,0.35);
+      background: #0077ff;
+      color: #fff;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
     .sidebar-nav {
       position: fixed;
       top: 64px;
       left: 0;
       bottom: 0;
       width: 240px;
-      background: rgba(0,0,0,0.55);
+      background: #07111d;
       border-right: 1px solid rgba(255,255,255,0.06);
       padding: 12px;
       overflow-y: auto;
       z-index: 1000;
       box-sizing: border-box;
+      box-shadow: 8px 0 24px rgba(0,0,0,0.22);
+      transition: transform 0.2s ease;
     }
 
     .sidebar-nav button {
@@ -54,23 +91,24 @@
       padding: 10px 14px;
       border: 1px solid rgba(255,255,255,0.08);
       border-radius: 10px;
-      background: rgba(255,255,255,0.06);
+      background: #102033;
       color: #fff;
       cursor: pointer;
       transition: transform 0.15s ease, background 0.2s ease, border-color 0.2s ease;
       font-weight: 600;
       font-family: inherit;
       white-space: nowrap;
+      overflow: auto;
     }
 
     .sidebar-nav button:hover {
       transform: translateY(-1px);
-      background: rgba(255,255,255,0.10);
+      background: #18324f;
       border-color: rgba(0,224,255,0.25);
     }
 
     .sidebar-nav button.sec-btn {
-      background: rgba(0,224,255,0.10);
+      background: #0d3140;
       border-color: rgba(0,224,255,0.25);
     }
 
@@ -534,6 +572,13 @@
       background: rgba(0,224,255,0.03);
       box-shadow: 0 8px 24px rgba(0,224,255,0.06);
     }
+    .drag-empty {
+      padding: 14px 12px;
+      font-size: 13px;
+      opacity: 0.62;
+      font-style: italic;
+      pointer-events: none;
+    }
     .drag-item.selected {
       outline: 2px solid #00e0ff;
       background: rgba(0,224,255,0.12);
@@ -546,6 +591,9 @@
       text-transform: uppercase;
       margin-bottom: 8px;
       font-weight: bold;
+      padding: 8px 10px;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+      color: rgba(255,255,255,0.7);
     }
     .header-icon-tools {
       display: flex;
@@ -572,38 +620,129 @@
       border-radius: 4px;
       cursor: grab;
       font-size: 13px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      user-select: none;
     }
     .drag-item:active { cursor: grabbing; }
+    .drag-item.dragging {
+      opacity: 0.55;
+      outline: 2px solid rgba(0,224,255,0.65);
+    }
+    .agenda-drag-ghost {
+      position: fixed;
+      z-index: 20000;
+      width: min(260px, 70vw);
+      pointer-events: none;
+      opacity: 0.92;
+      box-shadow: 0 14px 34px rgba(0,0,0,0.38);
+      transform: rotate(1deg);
+    }
+    .drag-item-copy {
+      min-width: 0;
+      overflow: auto;
+    }
+    .drag-item-copy strong,
+    .drag-item-copy small {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .drag-item-copy small {
+      opacity: 0.65;
+      margin-top: 4px;
+    }
+    .drag-move-btn {
+      flex: 0 0 auto;
+      max-width: 84px;
+      overflow: auto;
+      border: 1px solid rgba(0,224,255,0.35);
+      background: rgba(0,224,255,0.12);
+      color: #dffbff;
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .drag-move-btn:hover {
+      background: rgba(0,224,255,0.22);
+    }
 
     .split-pane {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 15px;
     }
-    @media (max-width: 768px) {
+    @media (max-width: 900px) {
       .split-pane { grid-template-columns: 1fr; }
-      .sidebar-nav {
-        position: static;
-        width: 100%;
+      body {
+        min-height: 100vh;
         height: auto;
-        border-right: none;
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: space-between;
+        background: #0f2027;
       }
+      .top-header {
+        position: fixed;
+        min-height: 64px;
+        height: auto;
+        gap: 10px;
+        background: #06101b;
+      }
+      .top-header h1 {
+        font-size: 16px;
+        line-height: 1.2;
+      }
+      .top-header > div:last-child {
+        gap: 8px !important;
+        flex-shrink: 0;
+      }
+      .sidebar-toggle {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .sidebar-nav {
+        position: fixed;
+        top: 64px;
+        left: 0;
+        bottom: 0;
+        width: min(82vw, 280px);
+        height: calc(100vh - 64px);
+        border-right: 1px solid rgba(0,224,255,0.22);
+        display: block;
+        padding: 12px;
+        background: #07111d;
+        transform: translateX(-105%);
+        z-index: 1400;
+      }
+      body.sidebar-open .sidebar-nav { transform: translateX(0); }
       .sidebar-nav button {
-        flex: 1 1 calc(50% - 12px);
+        display: block;
+        width: 100%;
+        min-height: 42px;
         margin-bottom: 10px;
+        white-space: normal;
       }
       .main-content-wrapper {
         margin-left: 0;
-        margin-top: 0;
+        margin-top: 64px;
         width: 100%;
-        height: auto;
+        height: calc(100vh - 64px);
         padding: 16px 14px 24px;
+        background: #0f2027;
       }
-      .top-header {
-        position: relative;
+      .section,
+      .hub-module-card,
+      .sg-card {
+        background: #111b2f !important;
+      }
+      input,
+      select,
+      textarea {
+        background: #1a2740;
       }
       .dashboard-grid-row {
         flex-direction: column;
@@ -612,7 +751,14 @@
         display: block;
         overflow-x: auto;
       }
-      .action-btn {
+      .grid-inputs,
+      .hub-form-grid,
+      .sg-form-row {
+        grid-template-columns: 1fr !important;
+      }
+      .action-btn.btn-block,
+      button.btn-block,
+      .grid-inputs > button.action-btn {
         width: 100%;
       }
     }
@@ -639,7 +785,7 @@
       height: 24px;
       background: rgba(255,255,255,0.1);
       border-radius: 12px;
-      overflow: hidden;
+      overflow: auto;
       display: flex;
       margin-top: 10px;
       border: 1px solid rgba(255,255,255,0.2);
@@ -665,7 +811,7 @@
       box-shadow: 0 4px 24px rgba(0, 0, 0, 0.2);
       transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
       position: relative;
-      overflow: hidden;
+      overflow: auto;
     }
 
     .corporate-grid .hub-module-card::before {
@@ -726,9 +872,9 @@
     .text-orange { color: #ff9800; }
     .text-warning { color: #ffc107; }
 
-    /* ═══════════════════════════════════════════════════════
-       MAIN SAFEGUARD — TREASURER FINANCIAL OVERSIGHT STYLES
-    ═══════════════════════════════════════════════════════ */
+    /* a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
+       MAIN SAFEGUARD a" TREASURER FINANCIAL OVERSIGHT STYLES
+    a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a* */
 
     /* Trigger Button */
     .safeguard-trigger-btn {
@@ -746,7 +892,7 @@
       box-shadow: 0 6px 30px rgba(233, 30, 99, 0.35);
       transition: all 0.4s cubic-bezier(0.25, 0.8, 0.25, 1);
       position: relative;
-      overflow: hidden;
+      overflow: auto;
       letter-spacing: 0.5px;
       text-transform: uppercase;
     }
@@ -778,7 +924,7 @@
       border: 1px solid rgba(233, 30, 99, 0.2);
       border-radius: 16px;
       padding: 0;
-      overflow: hidden;
+      overflow: auto;
       box-shadow: 0 12px 48px rgba(0, 0, 0, 0.5);
       animation: sgFadeIn 0.4s ease-out;
     }
@@ -1107,7 +1253,7 @@
       height: 8px;
       border-radius: 4px;
       background: rgba(255,255,255,0.08);
-      overflow: hidden;
+      overflow: auto;
       margin-top: 6px;
     }
     .sg-compliance-bar-fill {
@@ -1180,13 +1326,13 @@
       border-radius: 3px;
     }
 
-    /* ═══════════════════════════════════════════════════════════
-       ADMIN AUTH BLUR GATE — protects home.html before admin login
-    ═══════════════════════════════════════════════════════════ */
+    /* a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
+       ADMIN AUTH BLUR GATE a" protects home.html before admin login
+    a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a* */
     #adminAuthGate {
       position: fixed;
       inset: 0;
-      z-index: 99999;
+      z-index: 990;
       background: rgba(5,10,20,0.78);
       backdrop-filter: blur(22px) saturate(1.8);
       -webkit-backdrop-filter: blur(22px) saturate(1.8);
@@ -1245,6 +1391,19 @@
       margin-bottom: 2rem;
       line-height: 1.65;
     }
+    .public-access-lock {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 96px;
+      height: 42px;
+      border-radius: 999px;
+      background: rgba(0, 224, 255, 0.14);
+      color: #7defff;
+      font-weight: 900;
+      letter-spacing: 0;
+      margin-bottom: 1.2rem;
+    }
     .admin-gate-btn {
       display: flex;
       align-items: center;
@@ -1282,4 +1441,106 @@
       gap: 0.4rem;
     }
     .admin-gate-badge i { color: #4caf50; font-size: 0.78rem; }
+
+body.home-admin-locked .main-content-wrapper,
+body.home-admin-locked .fab {
+  filter: blur(10px) brightness(0.55);
+  pointer-events: none;
+  user-select: none;
+}
+
+body.home-admin-locked .sidebar-nav .nav-btn-node:not(.home-access-portal-btn) {
+  pointer-events: none;
+  opacity: 0.4;
+  filter: blur(1px);
+  cursor: not-allowed;
+}
+
+body.home-admin-locked .top-header button:not(.sidebar-toggle):not(.home-access-portal-btn),
+body.home-admin-locked .top-header #adminAccountWidget,
+body.home-admin-locked .top-header .fa-bell {
+  pointer-events: none;
+  opacity: 0.45;
+  filter: blur(1px);
+}
+
+body.home-admin-locked .sidebar-toggle,
+body.home-admin-locked .home-access-portal-btn {
+  position: relative;
+  z-index: 1002;
+  pointer-events: auto;
+}
+
+.realtime-member-form {
+  margin-top: 12px;
+  padding: 22px;
+  border: 1px solid rgba(255, 152, 0, 0.45);
+  border-radius: 8px;
+  background: linear-gradient(135deg, rgba(10, 10, 10, 0.94), rgba(24, 24, 24, 0.88));
+  box-shadow: inset 0 0 34px rgba(255, 152, 0, 0.06);
+}
+
+.realtime-member-target {
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 152, 0, 0.34);
+  border-radius: 8px;
+  color: rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 13px;
+  overflow: auto;
+}
+
+.realtime-member-form label {
+  display: block;
+  margin: 14px 0 7px;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+.realtime-member-form input,
+.realtime-member-form textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.07);
+  color: #fff;
+  font: inherit;
+  padding: 12px 14px;
+  outline: none;
+}
+
+.realtime-member-form textarea {
+  resize: vertical;
+  min-height: 120px;
+}
+
+.realtime-member-form input:focus,
+.realtime-member-form textarea:focus {
+  border-color: rgba(255, 152, 0, 0.85);
+  box-shadow: 0 0 0 3px rgba(255, 152, 0, 0.16);
+}
+
+.realtime-member-submit {
+  width: 100%;
+  margin-top: 18px;
+  padding: 14px 18px;
+  border: 0;
+  border-radius: 8px;
+  background: #ff9800;
+  color: #fff;
+  cursor: pointer;
+  font-weight: 900;
+  letter-spacing: 0;
+  text-transform: uppercase;
+  overflow: auto;
+}
+
+.realtime-member-submit:hover {
+  background: #ffad26;
+}
 

@@ -122,29 +122,6 @@ const ddlStatements = [
     FOREIGN KEY (\`travel_id\`) REFERENCES \`corporate_travel_bookings\`(\`id\`) ON DELETE SET NULL
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;`,
 
-  `CREATE TABLE IF NOT EXISTS \`deleted_members\` (
-    \`id\` INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    \`original_member_id\` INT DEFAULT NULL,
-    \`full_name\` VARCHAR(100) NOT NULL,
-    \`email\` VARCHAR(150) NOT NULL,
-    \`phone\` VARCHAR(50) DEFAULT '',
-    \`password\` VARCHAR(255) DEFAULT NULL,
-    \`status\` VARCHAR(50) DEFAULT 'approved',
-    \`approved\` TINYINT(1) NOT NULL DEFAULT 0,
-    \`loanAmount\` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
-    \`savingsAmount\` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
-    \`admin_id\` VARCHAR(50) DEFAULT NULL,
-    \`admin_phone\` VARCHAR(50) DEFAULT NULL,
-    \`admin_email\` VARCHAR(150) DEFAULT NULL,
-    \`admin_name\` VARCHAR(100) DEFAULT NULL,
-    \`deleted_at\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    \`deleted_by\` VARCHAR(100) DEFAULT 'admin',
-    \`restored_at\` DATETIME DEFAULT NULL,
-    \`restore_count\` INT NOT NULL DEFAULT 0,
-    PRIMARY KEY (\`id\`),
-    KEY \`idx_deleted_members_email\` (\`email\`)
-  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;`,
-
   // 7. Performance Telemetry
   `CREATE TABLE IF NOT EXISTS \`corporate_performance_logs\` (
     \`id\` INT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -155,6 +132,36 @@ const ddlStatements = [
     PRIMARY KEY (\`id\`),
     FOREIGN KEY (\`task_id\`) REFERENCES \`corporate_tasks\`(\`id\`) ON DELETE CASCADE,
     FOREIGN KEY (\`secretary_id\`) REFERENCES \`corporate_users\`(\`id\`) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;`,
+
+  // 8. Deleted Members Recovery
+  `CREATE TABLE IF NOT EXISTS \`deleted_members\` (
+    \`id\` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    \`original_id\` INT UNSIGNED NOT NULL,
+    \`full_name\` VARCHAR(100) NOT NULL,
+    \`email\` VARCHAR(150) NOT NULL,
+    \`phone\` VARCHAR(50) NOT NULL DEFAULT '',
+    \`password\` VARCHAR(255) NOT NULL,
+    \`transaction_pin\` VARCHAR(255) NULL,
+    \`security_pin\` VARCHAR(10) NULL,
+    \`loanAmount\` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    \`savingsAmount\` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    \`deleted_by\` VARCHAR(100) NOT NULL DEFAULT 'admin',
+    \`deleted_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (\`id\`),
+    KEY \`idx_deleted_members_original\` (\`original_id\`),
+    KEY \`idx_deleted_members_email\` (\`email\`)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;`,
+
+  // 9. Meeting Minutes Registry
+  `CREATE TABLE IF NOT EXISTS \`meeting_minutes\` (
+    \`id\` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    \`title\` VARCHAR(255) NOT NULL,
+    \`meeting_date\` DATE NOT NULL,
+    \`attendees\` TEXT NOT NULL,
+    \`notes\` TEXT NOT NULL,
+    \`created_at\` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (\`id\`)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;`
 ];
 
@@ -202,6 +209,18 @@ async function run() {
       console.log('admin_phone column check: already exists or skipped.');
     }
     try {
+      await sequelize.query('ALTER TABLE approved_members ADD COLUMN transaction_pin VARCHAR(255) NULL;');
+      console.log('Added transaction_pin column to approved_members.');
+    } catch (err) {
+      console.log('transaction_pin column check: already exists or skipped.');
+    }
+    try {
+      await sequelize.query('ALTER TABLE approved_members ADD COLUMN security_pin VARCHAR(10) NULL;');
+      console.log('Added security_pin column to approved_members.');
+    } catch (err) {
+      console.log('security_pin column check: already exists or skipped.');
+    }
+    try {
       await sequelize.query('ALTER TABLE approved_members ADD COLUMN admin_email VARCHAR(150) DEFAULT NULL;');
       console.log('Added admin_email column to approved_members.');
     } catch (err) {
@@ -217,10 +236,10 @@ async function run() {
     await sequelize.query('SET FOREIGN_KEY_CHECKS = 1;');
     console.log('Re-enabled foreign key checks.');
 
-    console.log('🎉 All Corporate Portal tables have been successfully created!');
+    console.log(' All Corporate Portal tables have been successfully created!');
     process.exit(0);
   } catch (err) {
-    console.error('❌ Database migration error:', err.message);
+    console.error(' Database migration error:', err.message);
     process.exit(1);
   }
 }

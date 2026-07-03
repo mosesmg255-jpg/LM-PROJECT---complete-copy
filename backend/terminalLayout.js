@@ -32,7 +32,7 @@ class TerminalSplitLayout {
 
   setBanner(lines) {
     this.bannerLines = uniqueLines(lines);
-    this.requestRender();
+    this.renderNow();
   }
 
   pushStatus(line) {
@@ -77,7 +77,7 @@ class TerminalSplitLayout {
     const rightLines = this.activityLines.slice(-Math.max(1, height));
 
     process.stdout.write('\x1b[?25l\x1b[2J\x1b[H');
-    process.stdout.write(`\x1b[36m${'─'.repeat(width)}\x1b[0m\n`);
+    process.stdout.write(`\x1b[36m${''.repeat(width)}\x1b[0m\n`);
 
     for (let i = 0; i < height; i++) {
       const left = leftLines[i] || '';
@@ -87,7 +87,7 @@ class TerminalSplitLayout {
       process.stdout.write(`${leftText}  ${rightText}\n`);
     }
 
-    process.stdout.write(`\x1b[36m${'─'.repeat(width)}\x1b[0m\n`);
+    process.stdout.write(`\x1b[36m${''.repeat(width)}\x1b[0m\n`);
     process.stdout.write('\x1b[?25h');
   }
 }

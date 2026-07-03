@@ -3,7 +3,6 @@
 
 <head>
   <script src="utils/security.js"></script>
-  <script src="utils/clientBridge.js"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Member Portal | Loan & Money Hub</title>
@@ -13,11 +12,11 @@
 
 <body>
 
-<!-- ══════════════════════════════════════════════════════════
-     AUTH BLUR GATE — Covers entire portal until verified login
+<!-- 
+     AUTH BLUR GATE - Covers entire portal until verified login
      JS in member.js evaluates session on DOMContentLoaded and
      calls dissolveAuthGate() to remove it for approved members.
-══════════════════════════════════════════════════════════ -->
+ -->
 <div id="authBlurGate" role="dialog" aria-modal="true" aria-label="Authentication required">
     <div class="blur-gate-card">
         <i class="fas fa-lock blur-gate-icon"></i>
@@ -109,13 +108,13 @@
                         <h3><i class="fas fa-lock"></i> Account Authentication</h3>
                         <form id="loginForm" onsubmit="handleMemberLogin(event)">
                             <div class="form-group">
-                                <label for="loginIdentity">Username or Email Address</label>
-                                <input type="text" id="loginIdentity" name="username" autocomplete="username" required placeholder="Enter username/email">
+                                <label for="loginIdentity">Email Address</label>
+                                <input type="email" id="loginIdentity" name="email" autocomplete="email" inputmode="email" required placeholder="Enter your email address">
                             </div>
                             <div class="form-group">
                                 <label for="loginPassword">Password</label>
                                 <div style="position: relative;">
-                                    <input type="password" id="loginPassword" name="password" autocomplete="new-password" required placeholder="••••••••" style="width: 100%; box-sizing: border-box; padding-right: 40px;">
+                                    <input type="password" id="loginPassword" name="password" autocomplete="new-password" required placeholder="********" style="width: 100%; box-sizing: border-box; padding-right: 40px;">
                                     <i class="fas fa-eye" style="position:absolute; right:12px; top:12px; color:#aaa; cursor:pointer;" onclick="const loginPwd = document.getElementById('loginPassword'); if(loginPwd.type==='password'){loginPwd.type='text'; this.className='fas fa-eye-slash';}else{loginPwd.type='password'; this.className='fas fa-eye';}"></i>
                                 </div>
                             </div>
@@ -135,7 +134,7 @@
                             </div>
                             <div class="form-group">
                                 <label for="regEmail">Email Address</label>
-                                <input type="email" id="regEmail" required placeholder="name@example.com">
+                                <input type="email" id="regEmail" name="email" autocomplete="email" required placeholder="name@example.com">
                             </div>
                             <div class="form-group">
                                 <label for="regPhone">Mobile Phone Number</label>
@@ -175,7 +174,7 @@
                             <form onsubmit="requestPasswordReset(event)">
                                 <div class="form-group">
                                     <label for="recoveryEmail">Registered Email Address</label>
-                                    <input type="email" id="recoveryEmail" required placeholder="Enter your account email">
+                                    <input type="email" id="recoveryEmail" name="email" autocomplete="email" required placeholder="Enter your account email">
                                 </div>
                                 <button type="submit" id="btnRequestReset" class="btn btn-primary btn-block" style="background: #0077ff; border-color: #0077ff; font-weight: bold; margin-top: 10px;">Send Password Reset Link</button>
                             </form>
@@ -287,7 +286,7 @@
                                 <small id="adminContactHint">Loading admin details...</small>
                             </div>
                             <div class="chat-history-window" id="chatWindow" style="display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 20px;">
-                                <div style="font-size: 48px; margin-bottom: 15px;">📱</div>
+                                <div style="font-size: 48px; margin-bottom: 15px;"></div>
                                 <div id="adminDetailsDisplay" style="width: 100%;">
                                     <p style="color: #94a3b8; margin-bottom: 10px;">Admin Contact Information</p>
                                     <div style="background: rgba(56, 189, 248, 0.1); padding: 15px; border-radius: 8px; border: 1px solid #38bdf8; margin: 10px 0;">
@@ -297,12 +296,25 @@
                                     </div>
                                 </div>
                             </div>
-                            <div class="chat-widget-panel">
-                                <form id="chatForm" onsubmit="openWhatsAppChatWithAdmin(event)" class="chat-widget-controls">
-                                    <input id="chatMessageInput" type="text" placeholder="Type message to send to admin..." class="chat-widget-input" />
-                                    <button type="submit" class="chat-widget-submit">Open WhatsApp Web</button>
-                                </form>
-                            </div>
+                            <form id="chatForm" class="member-message-form" onsubmit="openWhatsAppChatWithAdmin(event)">
+                                <div class="member-message-field">
+                                    <label for="chatFullName">Full Name</label>
+                                    <input id="chatFullName" type="text" placeholder="Your full name" autocomplete="name">
+                                </div>
+                                <div class="member-message-field">
+                                    <label for="chatEmail">Email Address</label>
+                                    <input id="chatEmail" type="email" placeholder="your@email.com" autocomplete="email">
+                                </div>
+                                <div class="member-message-field">
+                                    <label for="chatSubject">Subject</label>
+                                    <input id="chatSubject" type="text" placeholder="What's this about?" required>
+                                </div>
+                                <div class="member-message-field">
+                                    <label for="chatMessageInput">Message</label>
+                                    <textarea id="chatMessageInput" rows="5" placeholder="Write your message here..." required></textarea>
+                                </div>
+                                <button type="submit" class="member-message-submit">Send Message</button>
+                            </form>
                         </div>
                     </div>
                 </div>
@@ -439,7 +451,6 @@
             </section>
 
         </main>
-    </div>
     <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
     <script>
         (function(){
@@ -456,7 +467,7 @@
             <i class="fas fa-shield-alt" style="font-size: 3rem; color: #f44336; margin-bottom: 20px;"></i>
             <h3>Transaction Security</h3>
             <p style="color: #aaa; font-size: 14px; margin-bottom: 20px;">Please enter your 4-digit Security PIN to verify this financial request.</p>
-            <input type="password" id="transactionPinInput" autocomplete="new-password" maxlength="4" pattern="[0-9]{4}" placeholder="••••" style="text-align: center; font-size: 24px; letter-spacing: 8px; margin-bottom: 20px;">
+            <input type="password" id="transactionPinInput" autocomplete="new-password" maxlength="4" pattern="[0-9]{4}" placeholder="****" style="text-align: center; font-size: 24px; letter-spacing: 8px; margin-bottom: 20px;">
             <div style="display: flex; gap: 10px;">
                 <button type="button" class="btn btn-secondary btn-block" onclick="cancelTransactionPin()">Cancel</button>
                 <button type="button" class="btn btn-primary btn-block" onclick="confirmTransactionPin()">Verify</button>

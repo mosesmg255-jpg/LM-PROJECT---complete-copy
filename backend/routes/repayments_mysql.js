@@ -13,12 +13,28 @@ router.post('/create', async (req, res) => {
     const { loan_id, member_id, amount, payment_method, pin } = req.body || {};
     if (!loan_id || !member_id || !amount || !pin) return fail(res, 400, 'Missing repayment fields or security PIN');
 
-    // Verify PIN
+    let pinValid = false;
+
+    // Check members table first
     const member = await Member.findByPk(member_id);
-    if (!member || !member.transaction_pin) return fail(res, 401, 'Invalid member or missing security PIN');
-    
-    const isMatch = await bcrypt.compare(String(pin), member.transaction_pin);
-    if (!isMatch) return fail(res, 403, 'Incorrect Security PIN');
+    if (member && member.transaction_pin) {
+      pinValid = await bcrypt.compare(String(pin), member.transaction_pin);
+    }
+
+    // Fallback to approved_members
+    if (!pinValid) {
+      const [approved] = await sequelize.query(
+        `SELECT password FROM approved_members WHERE id = :id LIMIT 1`,
+        { replacements: { id: member_id } }
+      );
+      if (approved.length && approved[0].password) {
+        pinValid = await bcrypt.compare(String(pin), approved[0].password);
+      }
+    }
+
+    if (!pinValid) {
+      return fail(res, 403, 'Invalid member or incorrect security PIN');
+    }
 
     const loan = await Loan.findByPk(Number(loan_id));
     if (!loan) return fail(res, 404, 'Loan not found');

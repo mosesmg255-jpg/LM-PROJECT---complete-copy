@@ -59,7 +59,7 @@
             titleEl.style.color = "#00e0ff";
             messageEl.textContent = message;
             
-            attemptsBox.textContent = "🔒 Credentials Confirmed! Access Granted.";
+            attemptsBox.textContent = " Credentials Confirmed! Access Granted.";
             attemptsBox.style.backgroundColor = "rgba(0, 200, 83, 0.2)";
             attemptsBox.style.color = "#a2ffb8";
             attemptsBox.style.borderColor = "rgba(0, 200, 83, 0.4)";

@@ -3,12 +3,11 @@
 
 <head>
   <script src="utils/security.js"></script>
-  <script src="utils/clientBridge.js"></script>
   <meta charset="UTF-8">
   <title>Eldoret Chama Table-Banking Portal</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description"
-    content="Eldoret Chama Table-Banking Admin Portal — Loan Management, Member Registry, Treasurer Console">
+    content="Eldoret Chama Table-Banking Admin Portal - Loan Management, Member Registry, Treasurer Console">
   <link rel="stylesheet" href="style/home.css">
   <link rel="stylesheet" href="style/designTokens.css">
   <script src="home-listeners.js"></script>
@@ -18,9 +17,13 @@
 <body>
 
   <div class="top-header" style="display: flex; justify-content: space-between; align-items: center; padding-right: 20px;">
-    <h1>TREASURER LOAN & MONEY MANAGEMENT SYSTEM</h1>
-    <div style="display: flex; align-items: center;">
-      <div style="position:relative; margin-right: 25px; cursor: pointer;">
+    <div class="header-title-wrap">
+      <button type="button" class="sidebar-toggle" onclick="toggleSidebarNav()" aria-label="Toggle navigation" aria-expanded="false">Menu</button>
+      <h1>TREASURER LOAN & MONEY MANAGEMENT SYSTEM</h1>
+    </div>
+    <div style="display: flex; align-items: center; gap: 16px;">
+      <!-- Bell Alert -->
+      <div style="position:relative; cursor: pointer;">
         <i class="fas fa-bell text-warning" style="font-size: 1.5rem;" onclick="const d = document.getElementById('adminAlertDropdown'); d.style.display = d.style.display === 'none' ? 'block' : 'none';"></i>
         <span id="adminAlertBadge" style="position:absolute; top:-5px; right:-10px; background:#f44336; color:white; border-radius:50%; padding:2px 6px; font-size:10px; font-weight:bold; display:none;">0</span>
         <div id="adminAlertDropdown" style="display:none; position:absolute; top:35px; right:-10px; background:var(--bg-dark-panel); border:1px solid rgba(0,224,255,0.3); padding:10px; border-radius:8px; width:280px; z-index:100; box-shadow:0 10px 30px rgba(0,0,0,0.8);">
@@ -28,12 +31,32 @@
           <div id="adminAlertList" style="max-height: 200px; overflow-y: auto; font-size: 12px; color: #ccc;">No new alerts.</div>
         </div>
       </div>
+      <!-- Admin Account Icon -->
+      <div id="adminAccountWidget" style="display:flex; align-items:center; gap:10px; background:rgba(0,224,255,0.08); border:1px solid rgba(0,224,255,0.25); border-radius:30px; padding:6px 14px 6px 8px; cursor:pointer;" onclick="toggleAdminDropdown()">
+        <div style="width:34px; height:34px; border-radius:50%; background:linear-gradient(135deg,#00e0ff,#0077ff); display:flex; align-items:center; justify-content:center; font-size:16px; font-weight:bold; color:#000;">
+          <i class="fas fa-user-shield" style="font-size:14px;"></i>
+        </div>
+        <div style="line-height:1.2;">
+          <div style="font-size:11px; opacity:0.65; text-transform:uppercase; letter-spacing:0.5px;">Administrator</div>
+          <div id="adminDisplayName" style="font-size:13px; font-weight:700; color:#00e0ff;">Admin</div>
+        </div>
+        <span id="navPendingBadge" style="background:#f44336; color:#fff; border-radius:12px; padding:2px 8px; font-size:11px; font-weight:bold; display:none; margin-left:4px;">0 Pending</span>
+      </div>
+      <div id="adminAccountDropdown" style="display:none; position:absolute; top:70px; right:20px; background:var(--bg-dark-panel); border:1px solid rgba(0,224,255,0.3); padding:12px; border-radius:10px; width:220px; z-index:200; box-shadow:0 10px 30px rgba(0,0,0,0.9);">
+        <div style="font-size:12px; opacity:0.6; margin-bottom:8px; border-bottom:1px solid rgba(255,255,255,0.1); padding-bottom:6px;">Signed in as Admin</div>
+        <button class="action-btn" style="width:100%; font-size:12px; background:#0077ff; margin-bottom:6px;" onclick="showSection('members'); document.getElementById('adminAccountDropdown').style.display='none';"> Pending Approvals</button>
+        <button class="action-btn" style="width:100%; font-size:12px; background:#f44336;" onclick="promptDisableBlur(); document.getElementById('adminAccountDropdown').style.display='none';"> Block Screen Blur</button>
+      </div>
       <button class="action-btn" style="background:#f44336; font-size: 12px; padding: 8px 16px; margin: 0;" onclick="promptDisableBlur()">Block Screen Blur</button>
+      <button type="button" class="action-btn home-access-portal-btn" style="background:#ff9800; font-size: 12px; padding: 8px 16px; margin: 0;" onclick="window.location.href='member.html#access'">Access Portal</button>
     </div>
   </div>
 
-  <div class="sidebar-nav">
-    <button class="nav-btn-node active" onclick="showSection('members')">Members Management</button>
+  <div class="sidebar-nav" id="sidebarNav">
+    <button type="button" class="nav-btn-node home-access-portal-btn" onclick="window.location.href='member.html#access'">Access Portal</button>
+    <button class="nav-btn-node active" id="navMembersBtn" onclick="showSection('members')" style="position:relative;">Members Management
+      <span id="sidebarPendingBadge" style="position:absolute; top:4px; right:8px; background:#f44336; color:#fff; border-radius:10px; padding:1px 7px; font-size:10px; font-weight:bold; display:none;">0</span>
+    </button>
     <button class="nav-btn-node" onclick="showSection('loans')">Loans Dashboard</button>
     <button class="nav-btn-node sec-btn" onclick="showSection('secretaryHub')">Treasurer Console</button>
     <button class="nav-btn-node" onclick="showSection('repayments')">Repayments Ledger</button>
@@ -47,16 +70,16 @@
 
   <div class="main-content-wrapper">
 
-    <!-- ══════════════════════════════════════════════════════
+    <!--
          SECTION 1: MEMBERS MANAGEMENT
-    ══════════════════════════════════════════════════════ -->
+     -->
     <div id="members" class="section">
       <!-- Admin Analytics Chart -->
       <canvas id="adminAnalyticsChart" style="max-height: 250px; margin-bottom: 30px; background: rgba(0,0,0,0.2); border-radius: 12px; padding: 15px; border: 1px solid rgba(0,224,255,0.1);"></canvas>
-      
+
       <h2>Member Registration Pool</h2>
       <input type="text" id="memberName" placeholder="Full Name">
-      <input type="email" id="memberEmail" placeholder="Email Address">
+      <input type="email" id="memberEmail" name="email" autocomplete="email" placeholder="Email Address">
       <input type="text" id="memberPhone" placeholder="Phone Number">
       <input type="password" id="memberPassword" placeholder="Password">
       <button class="action-btn" onclick="registerMember()">Register New Member</button>
@@ -67,8 +90,8 @@
             style="margin-top:20px; padding:16px; background: rgba(0,224,255,0.08); border-radius:12px; border:1px solid rgba(0,224,255,0.15);">
             <h3 style="display:flex; justify-content:space-between; align-items:center; gap:8px;">Approval Queue (New Signups &amp; Account Verification)
               <span style="margin-left:auto; display:flex; gap:8px; align-items:center;">
-                <button class="action-btn" style="background:#0077ff; font-size:11px; padding:6px 10px;" onclick="loadVerificationDashboard()">🔄 Refresh Pools</button>
-                <button class="action-btn" style="background:#009688; font-size:11px; padding:6px 10px;" onclick="exportPoolToCSV('pendingApprovalsTable','pending')">⬇️ Export</button>
+                <button class="action-btn" style="background:#0077ff; font-size:11px; padding:6px 10px;" onclick="loadVerificationDashboard()"> Refresh Pools</button>
+                <button class="action-btn" style="background:#009688; font-size:11px; padding:6px 10px;" onclick="exportPoolToCSV('pendingApprovalsTable','pending')"> Export</button>
               </span>
             </h3>
             <div id="pendingApprovals" style="margin-bottom: 15px;">
@@ -104,7 +127,7 @@
             <h3 style="color:#f44336; margin-top:0; display:flex; justify-content:space-between; align-items:center;">
               <span>Denied / Flagged Accounts Pool</span>
               <span style="display:flex; gap:8px;">
-                <button class="action-btn" style="background:#009688; font-size:11px; padding:6px 10px;" onclick="exportPoolToCSV('deniedMembersTable','denied')">⬇️ Export</button>
+                <button class="action-btn" style="background:#009688; font-size:11px; padding:6px 10px;" onclick="exportPoolToCSV('deniedMembersTable','denied')"> Export</button>
               </span>
             </h3>
             <table id="deniedMembersTable" style="width:100%; border-collapse:collapse; margin-top:10px;">
@@ -129,43 +152,47 @@
       <h3 style="margin-top:24px; display:flex; justify-content:space-between; align-items:center;">
         <span>Approved Members Pool (Verified Access)</span>
         <span style="display:flex; gap:8px;">
-          <button class="action-btn" style="background:#009688; font-size:11px; padding:6px 10px;" onclick="exportPoolToCSV('approvedMembersTable','approved')">⬇️ Export</button>
-          <button class="action-btn" style="background:#2563eb; font-size:11px; padding:6px 10px;" onclick="showDeletedMembersModal()">🗄️ Deleted Members</button>
+          <button class="action-btn" style="background:#009688; font-size:11px; padding:6px 10px;" onclick="exportPoolToCSV('approvedMembersTable','approved')"> Export</button>
         </span>
       </h3>
       <table id="approvedMembersTable" style="width:100%; border-collapse:collapse; margin-top:10px;">
         <thead>
           <tr>
-            <th style="width:8%">No.</th>
-            <th style="width:37%">Member</th>
-            <th style="width:30%">Contact</th>
+            <th style="width:8%">ID</th>
+            <th style="width:32%">Member</th>
+            <th style="width:25%">Contact</th>
             <th style="width:10%">Status</th>
-            <th style="width:15%">Decision</th>
+            <th style="width:13%">Security PIN</th>
+            <th style="width:12%">Decision</th>
           </tr>
         </thead>
         <tbody id="approvedMembersTableBody">
           <tr>
-            <td colspan="5" style="opacity:0.6; font-style:italic; padding:10px;">Loading approved members...</td>
+            <td colspan="6" style="opacity:0.6; font-style:italic; padding:10px;">Loading approved members...</td>
           </tr>
         </tbody>
       </table>
     </div>
 
-    <!-- ══════════════════════════════════════════════════════
+    <!--
          SECTION 2: LOANS DASHBOARD
-    ══════════════════════════════════════════════════════ -->
+     -->
     <div id="loans" class="section" style="display:none;">
       <h2>Loans Administration</h2>
       <p>Configure individual loan statuses and check parameters during live meetings:</p>
 
       <div class="hub-module-card" style="margin-bottom:18px;">
         <h3>Direct Loan Assignment</h3>
-        <div class="grid-inputs">
+        <div class="grid-inputs" style="grid-template-columns: 2fr 1fr 1fr; gap: 10px;">
           <div>
             <label style="font-size:12px; opacity:0.8; font-weight:bold;">Assign To Member</label>
-            <select id="loanAssigneeSelector" style="margin-bottom:0;">
+            <select id="loanAssigneeSelector" style="margin-bottom:0;" onchange="handleLoanAssigneeChange()">
               <option value="">-- Choose an Approved Member --</option>
             </select>
+          </div>
+          <div>
+            <label style="font-size:12px; opacity:0.8; font-weight:bold;">Security PIN</label>
+            <input type="text" id="loanAssignPin" readonly placeholder="Auto-fetched" style="margin-bottom:0; background:rgba(255,255,255,0.05); color:#81c784; font-weight:bold; text-align:center;">
           </div>
           <div>
             <label style="font-size:12px; opacity:0.8; font-weight:bold;">Loan Amount (KES)</label>
@@ -189,18 +216,18 @@
             <th class="loan-header-menu">
               <div class="menu-dropdown">
                 <select class="menu-dropdown-select" onchange="executeMainMenuAction(this)">
-                  <option value="none" selected>⚙️ Main Menu</option>
+                  <option value="" selected disabled> Main Menu</option>
                   <option value="selectAll">1. Select All Members</option>
                   <option value="deselectAll">2. Deselect All Members</option>
                   <option value="deleteAll">3. Delete All Members</option>
-                  <option value="viewDeleted">4. View Deleted Tracker</option>
+                  <option value="viewDeleted">4. View Deleted Members</option>
                   <option value="viewUpdated">5. View Updated Tracker</option>
                 </select>
               </div>
             </th>
             <th class="loan-header-action">
               <div class="button-group" style="justify-content:flex-end; width:100%;">
-                <button class="btn-del small" onclick="deleteSelectedMembers()">🗑 Delete Selected</button>
+                <button class="btn-del small" onclick="deleteSelectedMembers()"> Delete Selected</button>
               </div>
             </th>
           </tr>
@@ -209,9 +236,9 @@
       </table>
     </div>
 
-    <!-- ══════════════════════════════════════════════════════
-         SECTION 3: TREASURER CONSOLE (Items 1–7)
-    ══════════════════════════════════════════════════════ -->
+    <!--
+         SECTION 3: TREASURER CONSOLE (Items 1-7)
+     -->
     <div id="secretaryHub" class="section" style="display:none;">
       <div style="display: flex; justify-content: space-between; align-items: center;">
         <h2>Treasurer Console</h2>
@@ -222,12 +249,12 @@
       <div style="margin-bottom:20px; background:rgba(0,224,255,0.1); padding:15px; border-radius:8px;">
         <div
           style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
-          <span style="font-weight:bold; color:#00e0ff;">🏢 Active Chama Project / Sub-Group Context:</span>
+          <span style="font-weight:bold; color:#00e0ff;"> Active Chama Project / Sub-Group Context:</span>
           <div style="display:flex; gap:5px; align-items:center;">
             <select id="subsidiaryScope" style="width:auto; margin-bottom:0;"
               onchange="handleSubsidiarySwitch()"></select>
             <button class="btn-del" style="padding:10px 15px; font-weight:bold;" onclick="deleteCurrentSubsidiary()"
-              title="Delete selected context">×</button>
+              title="Delete selected context">x</button>
           </div>
         </div>
         <div style="display:flex; gap:10px; align-items:center;">
@@ -238,17 +265,17 @@
         </div>
       </div>
 
-      <!-- ══ AUTHORIZATION & RECONCILIATION QUEUE ══ -->
+      <!--  AUTHORIZATION & RECONCILIATION QUEUE  -->
       <div class="hub-module-card" id="authorizationQueuePanel" style="border: 1px solid #4caf50; background: rgba(76,175,80,0.05);">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
           <h3 style="margin: 0;">Authorization & Reconciliation Queue</h3>
-          <button class="action-btn" style="background: #555; padding: 5px 12px; font-size: 11px;" onclick="loadAuthorizationQueue()">🔄 Refresh</button>
+          <button class="action-btn" style="background: #555; padding: 5px 12px; font-size: 11px;" onclick="loadAuthorizationQueue()"> Refresh</button>
         </div>
 
         <!-- Pending Contributions Sub-panel -->
         <div style="margin-bottom: 25px;">
           <h4 style="color: #4caf50; border-bottom: 1px solid rgba(76,175,80,0.3); padding-bottom: 8px; margin-bottom: 12px;">
-            💰 Pending Member Contributions (Dues & Payments)
+             Pending Member Contributions (Dues & Payments)
           </h4>
           <div id="contributionsQueueLoading" style="color:#aaa; font-size:13px; font-style:italic;">Loading...</div>
           <table id="contributionsQueueTable" style="width:100%; border-collapse:collapse; display:none;">
@@ -271,7 +298,7 @@
         <!-- Pending Expense Claims Sub-panel -->
         <div>
           <h4 style="color: #0077ff; border-bottom: 1px solid rgba(0,119,255,0.3); padding-bottom: 8px; margin-bottom: 12px;">
-            🧾 Pending Expense Claim Vouchers
+             Pending Expense Claim Vouchers
           </h4>
           <div id="expensesQueueLoading" style="color:#aaa; font-size:13px; font-style:italic;">Loading...</div>
           <table id="expensesQueueTable" style="width:100%; border-collapse:collapse; display:none;">
@@ -344,7 +371,7 @@
         <div class="split-pane">
           <div>
             <div class="compliance-alert" id="complianceNoticeBox">
-              ⚠️ <strong>Validation Status:</strong> Choose a member record below to trigger the policy verification
+               <strong>Validation Status:</strong> Choose a member record below to trigger the policy verification
               mechanism.
             </div>
             <label style="font-size:12px; color:#00e0ff; font-weight:bold;">Target Chama Member ID</label>
@@ -356,11 +383,43 @@
             <div style="font-size:11px; text-transform:uppercase; margin-bottom:6px; color:#81c784; font-weight:bold;">
               Chama Official Registry Compilation Sheet</div>
             <div style="display:flex; gap:8px; margin-bottom:8px; align-items:center;">
-              <button class="action-btn" style="background:#009688; padding:6px 10px; font-size:13px;" onclick="downloadRegistry()">⬇️ Download</button>
-              <button class="action-btn" style="background:#00e0ff; color:#000; padding:6px 10px; font-size:13px;" onclick="shareRegistry()">🔗 Share</button>
-              <button class="action-btn" style="background:#555; padding:6px 10px; font-size:13px;" onclick="copyRegistryToClipboard()">📋 Copy</button>
+              <button class="action-btn" style="background:#009688; padding:6px 10px; font-size:13px;" onclick="downloadRegistry()"> Download</button>
+              <button class="action-btn" style="background:#00e0ff; color:#000; padding:6px 10px; font-size:13px;" onclick="shareRegistry()"> Share</button>
+              <button class="action-btn" style="background:#555; padding:6px 10px; font-size:13px;" onclick="copyRegistryToClipboard()"> Copy</button>
             </div>
             <div class="pdf-preview-box" id="pdfPreviewContainer"></div>
+          </div>
+        </div>
+      </div>
+
+
+      <!-- 3b. Meeting Minutes Draft Generator -->
+      <div class="hub-module-card" style="border:1px solid rgba(156,39,176,0.3); background:rgba(156,39,176,0.04);">
+        <h3 style="color:#ce93d8;">3b. Meeting Minutes Draft Generator</h3>
+        <p style="font-size:12px; color:#aaa; margin-bottom:16px;">Fill in the meeting details and generate a formatted chama minutes document.</p>
+        <div class="split-pane">
+          <div>
+            <div class="grid-inputs" style="grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:14px;">              <div><label style="font-size:11px; color:#ce93d8; font-weight:bold; text-transform:uppercase;">Meeting Date</label><input type="date" id="minutesMeetingDate" placeholder="Select meeting date" style="margin-bottom:0;"></div>
+              <div><label style="font-size:11px; color:#ce93d8; font-weight:bold; text-transform:uppercase;">Next Meeting Date</label><input type="date" id="minutesNextMeetingDate" placeholder="Select next meeting date" style="margin-bottom:0;"></div>
+              <div><label style="font-size:11px; color:#ce93d8; font-weight:bold; text-transform:uppercase;">Meeting Title / Type</label><input type="text" id="minutesMeetingTitle" placeholder="e.g. Monthly General Meeting" style="margin-bottom:0;"></div>
+              <div><label style="font-size:11px; color:#ce93d8; font-weight:bold; text-transform:uppercase;">Meeting Venue</label><input type="text" id="minutesVenue" placeholder="e.g. Community Hall, Eldoret" style="margin-bottom:0;"></div>
+              <div><label style="font-size:11px; color:#ce93d8; font-weight:bold; text-transform:uppercase;">Chairperson</label><input type="text" id="minutesChairperson" placeholder="e.g. Chairperson full name" style="margin-bottom:0;"></div>
+              <div><label style="font-size:11px; color:#ce93d8; font-weight:bold; text-transform:uppercase;">Secretary</label><input type="text" id="minutesSecretary" placeholder="e.g. Secretary full name" style="margin-bottom:0;"></div>
+              <div style="grid-column:1/-1;"><label style="font-size:11px; color:#ce93d8; font-weight:bold; text-transform:uppercase;">Members Present</label><textarea id="minutesAttendees" placeholder="e.g. John Kamau, Mary Achieng, Peter Mwangi" style="min-height:70px; margin-bottom:0; font-size:13px;"></textarea></div>
+              <div style="grid-column:1/-1;"><label style="font-size:11px; color:#ce93d8; font-weight:bold; text-transform:uppercase;">Agenda Items</label><textarea id="minutesAgenda" placeholder="e.g. Loan approvals, savings review, new member admissions" style="min-height:70px; margin-bottom:0; font-size:13px;"></textarea></div>
+              <div style="grid-column:1/-1;"><label style="font-size:11px; color:#ce93d8; font-weight:bold; text-transform:uppercase;">Discussions and Decisions Made</label><textarea id="minutesDecisions" placeholder="e.g. Treasurer reported balance; loan request approved; contribution amount reviewed" style="min-height:90px; margin-bottom:0; font-size:13px;"></textarea></div>
+              <div style="grid-column:1/-1;"><label style="font-size:11px; color:#ce93d8; font-weight:bold; text-transform:uppercase;">Action Items and Assignments</label><textarea id="minutesActionItems" placeholder="e.g. Treasurer to disburse approved loans; secretary to circulate next meeting notice" style="min-height:70px; margin-bottom:0; font-size:13px;"></textarea></div>
+            </div>
+            <button class="action-btn" style="background:linear-gradient(45deg,#7b1fa2,#ce93d8); color:#fff; width:100%; padding:10px 20px; font-size:13px; font-weight:bold; overflow:auto;" onclick="generateMeetingMinutes()">Generate Minutes</button>
+          </div>
+          <div>
+            <div style="font-size:11px; text-transform:uppercase; margin-bottom:6px; color:#ce93d8; font-weight:bold;">Generated Minutes Preview</div>
+            <div style="display:flex; gap:8px; margin-bottom:8px; align-items:center;">
+              <button class="action-btn" id="minutesDownloadBtn" style="background:#009688; padding:6px 10px; font-size:13px; display:none; overflow:auto;" onclick="downloadMeetingMinutes()">Download</button>
+              <button class="action-btn" id="minutesShareBtn" style="background:#0077ff; padding:6px 10px; font-size:13px; display:none; overflow:auto;" onclick="shareMeetingMinutesEmail()">Share Email</button>
+              <span id="minutesStatusBadge" style="font-size:11px; color:#aaa;">No minutes generated yet.</span>
+            </div>
+            <div id="minutesPreviewContainer" class="pdf-preview-box" style="display:none; background:rgba(0,0,0,0.25); border:1px solid rgba(156,39,176,0.25); border-radius:10px; padding:24px; font-family:'Courier New', monospace; font-size:13px; line-height:1.8; color:#e0e0e0; white-space:pre-wrap; max-height:500px; overflow-y:auto; width:100%;"></div>
           </div>
         </div>
       </div>
@@ -421,8 +480,18 @@
       <!-- 7. Real-Time Member Communication Dispatcher -->
       <div class="hub-module-card">
         <h3>7. Real-Time Member Communication Dispatcher</h3>
-        <button class="action-btn" style="background:#00e0ff; color:#000; width:100%; font-size:16px;"
-          onclick="sendEmail()">📧 Send Email</button>
+        <form class="realtime-member-form" onsubmit="sendEmail(event)">
+          <div class="realtime-member-target" id="realtimeMemberTarget">Choose an active member above</div>
+          <label for="realtimeMemberName">Full Name</label>
+          <input type="text" id="realtimeMemberName" placeholder="Your full name" autocomplete="name">
+          <label for="realtimeMemberEmail">Email Address</label>
+          <input type="email" id="realtimeMemberEmail" placeholder="your@email.com" autocomplete="email">
+          <label for="realtimeMemberSubject">Subject</label>
+          <input type="text" id="realtimeMemberSubject" placeholder="What's this about?" required>
+          <label for="realtimeMemberMessage">Message</label>
+          <textarea id="realtimeMemberMessage" rows="5" placeholder="Write your message here..." required></textarea>
+          <button type="submit" class="realtime-member-submit">Send Message</button>
+        </form>
       </div>
 
       <!-- 8. Chama Risk Portfolio & Financial Analytics -->
@@ -445,20 +514,20 @@
         </div>
       </div>
 
-      <!-- ═══════════════════════════════════════════════════════
-           9. MAIN SAFEGUARD — Treasurer Financial Oversight System
-      ═══════════════════════════════════════════════════════ -->
+      <!--
+           9. MAIN SAFEGUARD - Treasurer Financial Oversight System
+       -->
       <div class="hub-module-card" id="mainSafeguardWrapper"
         style="margin-top:10px; border:1px solid rgba(233,30,99,0.25); background:rgba(233,30,99,0.04);">
         <button class="safeguard-trigger-btn" onclick="toggleSafeguardPanel()" id="safeguardTriggerBtn">
-          🛡️ Main Safeguard — Financial Oversight System
+           Main Safeguard - Financial Oversight System
         </button>
 
         <div id="safeguardPanel" class="safeguard-panel" style="display:none;">
 
           <!-- Panel Header -->
           <div class="safeguard-panel-header">
-            <h3>🛡️ Main Safeguard Control Center</h3>
+            <h3> Main Safeguard Control Center</h3>
             <p>Comprehensive financial oversight, compliance monitoring, and strategic planning dashboard for treasury
               operations.</p>
           </div>
@@ -467,42 +536,42 @@
           <div style="padding:16px 24px 0;">
             <div class="sg-stats-row" id="sgStatsRow">
               <div class="sg-stat-tile" style="border-color:#e91e63;"><span class="sg-stat-lbl">Total
-                  Budgets</span><span class="sg-stat-val" id="sgStatBudgets" style="color:#e91e63;">—</span></div>
+                  Budgets</span><span class="sg-stat-val" id="sgStatBudgets" style="color:#e91e63;">-</span></div>
               <div class="sg-stat-tile" style="border-color:#ff5722;"><span class="sg-stat-lbl">Funding
-                  Sources</span><span class="sg-stat-val" id="sgStatFunding" style="color:#ff5722;">—</span></div>
+                  Sources</span><span class="sg-stat-val" id="sgStatFunding" style="color:#ff5722;">-</span></div>
               <div class="sg-stat-tile" style="border-color:#ff9800;"><span class="sg-stat-lbl">Transactions</span><span
-                  class="sg-stat-val" id="sgStatTxns" style="color:#ff9800;">—</span></div>
+                  class="sg-stat-val" id="sgStatTxns" style="color:#ff9800;">-</span></div>
               <div class="sg-stat-tile" style="border-color:#f44336;"><span class="sg-stat-lbl">Audit Flags</span><span
-                  class="sg-stat-val" id="sgStatFlags" style="color:#f44336;">—</span></div>
+                  class="sg-stat-val" id="sgStatFlags" style="color:#f44336;">-</span></div>
               <div class="sg-stat-tile" style="border-color:#4caf50;"><span class="sg-stat-lbl">Total Assets</span><span
-                  class="sg-stat-val" id="sgStatAssets" style="color:#4caf50;">—</span></div>
+                  class="sg-stat-val" id="sgStatAssets" style="color:#4caf50;">-</span></div>
               <div class="sg-stat-tile" style="border-color:#9c27b0;"><span class="sg-stat-lbl">Expired
-                  Insurance</span><span class="sg-stat-val" id="sgStatExpIns" style="color:#ff9800;">—</span></div>
+                  Insurance</span><span class="sg-stat-val" id="sgStatExpIns" style="color:#ff9800;">-</span></div>
             </div>
           </div>
 
           <!-- Tab Navigation -->
           <div class="safeguard-tabs" id="safeguardTabs">
             <button class="safeguard-tab-btn active" id="sgTabBtn_oversight"
-              onclick="switchSafeguardTab('oversight')">📊 Financial Oversight</button>
-            <button class="safeguard-tab-btn" id="sgTabBtn_funding" onclick="switchSafeguardTab('funding')">💰 Funding
+              onclick="switchSafeguardTab('oversight')"> Financial Oversight</button>
+            <button class="safeguard-tab-btn" id="sgTabBtn_funding" onclick="switchSafeguardTab('funding')"> Funding
               Monitor</button>
-            <button class="safeguard-tab-btn" id="sgTabBtn_planning" onclick="switchSafeguardTab('planning')">📈
+            <button class="safeguard-tab-btn" id="sgTabBtn_planning" onclick="switchSafeguardTab('planning')">
               Planning & Budgeting</button>
-            <button class="safeguard-tab-btn" id="sgTabBtn_reporting" onclick="switchSafeguardTab('reporting')">📋
+            <button class="safeguard-tab-btn" id="sgTabBtn_reporting" onclick="switchSafeguardTab('reporting')">
               Reporting Toolkit</button>
-            <button class="safeguard-tab-btn" id="sgTabBtn_banking" onclick="switchSafeguardTab('banking')">🏦 Banking
+            <button class="safeguard-tab-btn" id="sgTabBtn_banking" onclick="switchSafeguardTab('banking')"> Banking
               Controls</button>
-            <button class="safeguard-tab-btn" id="sgTabBtn_assets" onclick="switchSafeguardTab('assets')">🏗️ Fixed
+            <button class="safeguard-tab-btn" id="sgTabBtn_assets" onclick="switchSafeguardTab('assets')"> Fixed
               Assets</button>
           </div>
 
-          <!-- ══════ TAB 1: FINANCIAL OVERSIGHT ══════ -->
+          <!--  TAB 1: FINANCIAL OVERSIGHT  -->
           <div id="sgTab_oversight" class="safeguard-tab-content active">
 
             <!-- Budgets & Accounts -->
             <div class="sg-card">
-              <h4><span class="sg-icon">💼</span> Interactive Budgets & Accounts</h4>
+              <h4><span class="sg-icon"></span> Interactive Budgets & Accounts</h4>
               <div class="sg-form-row">
                 <div><label>Budget Name</label><input type="text" id="sgBudgetName"
                     placeholder="e.g. Q3 Operations Budget"></div>
@@ -538,10 +607,10 @@
 
             <!-- Staff Liaison Hub -->
             <div class="sg-card">
-              <h4><span class="sg-icon">👥</span> Staff Liaison Communications Hub</h4>
+              <h4><span class="sg-icon"></span> Staff Liaison Communications Hub</h4>
               <div class="sg-form-row">
                 <div><label>Staff Name</label><input type="text" id="sgStaffName" placeholder="e.g. Jane Kimani"></div>
-                <div><label>Email</label><input type="email" id="sgStaffEmail" placeholder="jane@org.co.ke"></div>
+                <div><label>Email</label><input type="email" id="sgStaffEmail" name="email" autocomplete="email" placeholder="jane@org.co.ke"></div>
                 <div><label>Subject</label><input type="text" id="sgStaffSubject"
                     placeholder="Financial correspondence subject"></div>
                 <div><label>Severity</label>
@@ -566,7 +635,7 @@
 
             <!-- Systems & Controls Audit Checklist -->
             <div class="sg-card">
-              <h4><span class="sg-icon">✅</span> Systems & Controls Audit Checklist</h4>
+              <h4><span class="sg-icon"></span> Systems & Controls Audit Checklist</h4>
               <div id="sgAuditChecklist" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
                 <label
                   style="display:flex;align-items:center;gap:8px;padding:10px;background:rgba(0,0,0,0.15);border-radius:8px;font-size:12px;cursor:pointer;"><input
@@ -614,7 +683,7 @@
 
             <!-- Legislation Compliance Status -->
             <div class="sg-card">
-              <h4><span class="sg-icon">⚖️</span> Legislation Compliance Rankings</h4>
+              <h4><span class="sg-icon"></span> Legislation Compliance Rankings</h4>
               <div id="sgLegislationStatus">
                 <div style="margin-bottom:12px;">
                   <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;">
@@ -660,12 +729,12 @@
             </div>
           </div>
 
-          <!-- ══════ TAB 2: FUNDING & FUNDRAISING MONITOR ══════ -->
+          <!--  TAB 2: FUNDING & FUNDRAISING MONITOR  -->
           <div id="sgTab_funding" class="safeguard-tab-content">
 
             <!-- Fundraising Strategy Playground -->
             <div class="sg-card">
-              <h4><span class="sg-icon">🎯</span> Fundraising Strategy Playground</h4>
+              <h4><span class="sg-icon"></span> Fundraising Strategy Playground</h4>
               <div class="sg-form-row">
                 <div><label>Source Name</label><input type="text" id="sgFundName" placeholder="e.g. Annual Gala Dinner">
                 </div>
@@ -703,7 +772,7 @@
 
             <!-- Funder Conditions Checker -->
             <div class="sg-card">
-              <h4><span class="sg-icon">🔍</span> Funder Conditions Checker — Automated Alerts</h4>
+              <h4><span class="sg-icon"></span> Funder Conditions Checker - Automated Alerts</h4>
               <div id="sgFunderAlerts">
                 <p style="opacity:0.5;font-style:italic;font-size:12px;padding:8px;">Conditions will be analyzed after
                   loading funding sources.</p>
@@ -712,18 +781,18 @@
 
             <!-- Legislative Guardrails -->
             <div class="sg-card">
-              <h4><span class="sg-icon">🚧</span> Legislative Guardrails &amp; Validation</h4>
+              <h4><span class="sg-icon"></span> Legislative Guardrails &amp; Validation</h4>
               <div id="sgLegislativeGuardrails">
-                <div class="sg-alert success"><span>✅</span><span>All active fundraising campaigns are operating within
+                <div class="sg-alert success"><span></span><span>All active fundraising campaigns are operating within
                     current legislative boundaries. Validation complete.</span></div>
-                <div class="sg-alert info"><span>ℹ️</span><span>Sales &amp; Fundraising Act compliance check: Scheduled
+                <div class="sg-alert info"><span>i</span><span>Sales &amp; Fundraising Act compliance check: Scheduled
                     for next quarter review.</span></div>
               </div>
             </div>
 
             <!-- Funding Inflow Reporting Dashboard -->
             <div class="sg-card">
-              <h4><span class="sg-icon">📊</span> Funding Inflow Reporting Dashboard</h4>
+              <h4><span class="sg-icon"></span> Funding Inflow Reporting Dashboard</h4>
               <div class="sg-scroll-area" id="sgFundingTable">
                 <p style="opacity:0.5;font-style:italic;font-size:12px;padding:8px;">Loading funding sources...</p>
               </div>
@@ -735,12 +804,12 @@
             </div>
           </div>
 
-          <!-- ══════ TAB 3: FINANCIAL PLANNING & BUDGETING ══════ -->
+          <!--  TAB 3: FINANCIAL PLANNING & BUDGETING  -->
           <div id="sgTab_planning" class="safeguard-tab-content">
 
             <!-- Budget Preparer Grid -->
             <div class="sg-card">
-              <h4><span class="sg-icon">📝</span> Budget Preparer Grid</h4>
+              <h4><span class="sg-icon"></span> Budget Preparer Grid</h4>
               <div class="sg-form-row">
                 <div><label>Forecast Name</label><input type="text" id="sgForecastName"
                     placeholder="e.g. FY2026 Operational Plan"></div>
@@ -780,7 +849,7 @@
 
             <!-- Strategic What-If Impact Advisor -->
             <div class="sg-card">
-              <h4><span class="sg-icon">🔮</span> Strategic "What-If" Impact Advisor</h4>
+              <h4><span class="sg-icon"></span> Strategic "What-If" Impact Advisor</h4>
               <p style="font-size:12px;opacity:0.7;margin:0 0 14px;">Adjust sliders to model financial scenarios and see
                 projected outcomes in real time.</p>
               <div class="sg-split">
@@ -844,7 +913,7 @@
 
             <!-- Live Forecasting Engine -->
             <div class="sg-card">
-              <h4><span class="sg-icon">⚡</span> Live Forecasting Engine — Revised vs Initial Projections</h4>
+              <h4><span class="sg-icon"></span> Live Forecasting Engine - Revised vs Initial Projections</h4>
               <p style="font-size:12px;opacity:0.7;margin:0 0 10px;">Automatically computed from the
                 <code>v_safeguard_revised_forecasts</code> database view.
               </p>
@@ -855,17 +924,17 @@
             </div>
           </div>
 
-          <!-- ══════ TAB 4: FINANCIAL REPORTING TOOLKIT ══════ -->
+          <!--  TAB 4: FINANCIAL REPORTING TOOLKIT  -->
           <div id="sgTab_reporting" class="safeguard-tab-content">
             <div class="sg-split">
 
               <!-- Financial Position Generator -->
               <div class="sg-card">
-                <h4><span class="sg-icon">📄</span> Financial Position Generator</h4>
+                <h4><span class="sg-icon"></span> Financial Position Generator</h4>
                 <p style="font-size:12px;opacity:0.7;margin:0 0 12px;">One-click automated report compiling the current
                   financial position.</p>
                 <button class="sg-submit-btn primary" style="width:100%;font-size:13px;"
-                  onclick="generateFinancialPositionReport()">🖨️ Generate Position Report</button>
+                  onclick="generateFinancialPositionReport()"> Generate Position Report</button>
                 <div id="sgFinancialReport" style="margin-top:14px;display:none;">
                   <pre id="sgFinancialReportContent"
                     style="background:#fafafa;color:#333;padding:16px;border-radius:8px;font-family:'Courier New',monospace;font-size:11px;line-height:1.8;overflow-x:auto;white-space:pre-wrap;max-height:300px;overflow-y:auto;"></pre>
@@ -874,7 +943,7 @@
 
               <!-- Auditor Portal -->
               <div class="sg-card">
-                <h4><span class="sg-icon">🔎</span> Auditor Portal</h4>
+                <h4><span class="sg-icon"></span> Auditor Portal</h4>
                 <p style="font-size:12px;opacity:0.7;margin:0 0 12px;">Digital communication bridge with external
                   auditors.</p>
                 <div class="sg-form-row">
@@ -894,7 +963,7 @@
 
             <!-- AGM Presenter Mode -->
             <div class="sg-card">
-              <h4><span class="sg-icon">🎤</span> AGM Presenter Mode</h4>
+              <h4><span class="sg-icon"></span> AGM Presenter Mode</h4>
               <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
                 <div>
                   <p style="font-size:12px;opacity:0.8;margin:0;">Toggles a clean, high-contrast presentation view
@@ -910,7 +979,7 @@
 
             <!-- Reserves & Investment Policy Gauge -->
             <div class="sg-card">
-              <h4><span class="sg-icon">📏</span> Reserves &amp; Investment Policy Tracker</h4>
+              <h4><span class="sg-icon"></span> Reserves &amp; Investment Policy Tracker</h4>
               <div class="sg-gauge-container" id="sgReservesGaugeContainer">
                 <div class="sg-gauge" id="sgReservesGauge">
                   <svg viewBox="0 0 120 120">
@@ -937,12 +1006,12 @@
             </div>
           </div>
 
-          <!-- ══════ TAB 5: BANKING & BOOK-KEEPING CONTROLS ══════ -->
+          <!--  TAB 5: BANKING & BOOK-KEEPING CONTROLS  -->
           <div id="sgTab_banking" class="safeguard-tab-content">
 
             <!-- Bank Account Manager -->
             <div class="sg-card">
-              <h4><span class="sg-icon">🏦</span> Bank Account Manager &amp; Ledger Entry</h4>
+              <h4><span class="sg-icon"></span> Bank Account Manager &amp; Ledger Entry</h4>
               <div class="sg-form-row">
                 <div><label>Account Name</label><input type="text" id="sgBankAccName"
                     placeholder="e.g. Chama Main Account"></div>
@@ -974,14 +1043,14 @@
               </div>
               <button class="sg-submit-btn primary" onclick="addBankLedgerEntry()">Record Transaction</button>
               <div id="sgBankTriggerNotice" class="sg-alert warning" style="display:none;margin-top:10px;">
-                <span>⚠️</span><span>This transaction will be <strong>automatically flagged for audit review</strong> by
+                <span></span><span>This transaction will be <strong>automatically flagged for audit review</strong> by
                   the database trigger because receipt/document fields are empty.</span>
               </div>
             </div>
 
             <!-- Ledger Systems Control -->
             <div class="sg-card">
-              <h4><span class="sg-icon">📒</span> Ledger Systems Control — Day-to-Day Book-keeping</h4>
+              <h4><span class="sg-icon"></span> Ledger Systems Control - Day-to-Day Book-keeping</h4>
               <div class="sg-scroll-area" id="sgBankLedgerTable">
                 <p style="opacity:0.5;font-style:italic;font-size:12px;padding:8px;">Loading bank ledger...</p>
               </div>
@@ -989,24 +1058,24 @@
 
             <!-- Accountability Audit Trail -->
             <div class="sg-card">
-              <h4><span class="sg-icon">🚨</span> Accountability Audit Trail — Auto-Flagged Records</h4>
+              <h4><span class="sg-icon"></span> Accountability Audit Trail - Auto-Flagged Records</h4>
               <div id="sgAuditTrailAlert" class="sg-alert warning" style="display:none;">
-                <span>⚠️</span><span>The records below were auto-flagged by the
+                <span></span><span>The records below were auto-flagged by the
                   <strong>trg_bank_ledger_audit_flag</strong> database trigger for missing required documentation
                   fields.</span>
               </div>
-              <div id="sgAuditTrailEmpty" class="sg-alert success"><span>✅</span><span>No flagged records found. All
+              <div id="sgAuditTrailEmpty" class="sg-alert success"><span></span><span>No flagged records found. All
                   money-handling transactions have proper documentation.</span></div>
               <div class="sg-scroll-area" id="sgFlaggedRecords"></div>
             </div>
           </div>
 
-          <!-- ══════ TAB 6: FIXED ASSETS & STOCK CONTROL ══════ -->
+          <!--  TAB 6: FIXED ASSETS & STOCK CONTROL  -->
           <div id="sgTab_assets" class="safeguard-tab-content">
 
             <!-- Asset Logbook -->
             <div class="sg-card">
-              <h4><span class="sg-icon">🏗️</span> Asset Logbook — Fixed Assets &amp; Stock Register</h4>
+              <h4><span class="sg-icon"></span> Asset Logbook - Fixed Assets &amp; Stock Register</h4>
               <div class="sg-form-row">
                 <div><label>Asset Name</label><input type="text" id="sgAssetName"
                     placeholder="e.g. Toyota Hilux Van KAZ 001A"></div>
@@ -1058,7 +1127,7 @@
                 </div>
               </div>
               <div id="sgInsExpiryWarning" class="sg-alert warning" style="display:none;margin-bottom:10px;">
-                <span>⚠️</span><span id="sgInsExpiryMsg">Insurance expiry date is approaching or has passed.</span>
+                <span></span><span id="sgInsExpiryMsg">Insurance expiry date is approaching or has passed.</span>
               </div>
               <button class="sg-submit-btn primary" onclick="addFixedAsset()">Register Asset</button>
               <div class="sg-scroll-area" id="sgAssetsTable" style="margin-top:14px;">
@@ -1068,7 +1137,7 @@
 
             <!-- Insurance Expiry Monitor -->
             <div class="sg-card">
-              <h4><span class="sg-icon">📅</span> Insurance Expiry Monitor</h4>
+              <h4><span class="sg-icon"></span> Insurance Expiry Monitor</h4>
               <div id="sgInsuranceAlerts">
                 <p style="opacity:0.5;font-style:italic;font-size:12px;padding:8px;">Loading insurance policy alerts...
                 </p>
@@ -1077,7 +1146,7 @@
 
             <!-- Investment Allocation Visualizer -->
             <div class="sg-card">
-              <h4><span class="sg-icon">🎨</span> Investment Allocation Visualizer</h4>
+              <h4><span class="sg-icon"></span> Investment Allocation Visualizer</h4>
               <div class="sg-chart-container">
                 <div style="font-size:11px;text-transform:uppercase;color:#ff5722;font-weight:700;margin-bottom:8px;">
                   Asset Portfolio by Category</div>
@@ -1091,11 +1160,78 @@
         </div><!-- /#safeguardPanel -->
       </div><!-- /.hub-module-card Safeguard Wrapper -->
 
+      <!--
+           10. SAVED MEETING MINUTES REGISTRY
+       -->
+      <div class="hub-module-card" id="meetingMinutesModule" style="margin-top:10px; border:1px solid rgba(0,224,255,0.2); background:rgba(0,224,255,0.03);">
+        <h3>10. Saved Meeting Minutes Registry</h3>
+        <p style="opacity:0.75; font-size:13px;">Record, store, and compile official Chama meeting minutes for audit and legal reference.</p>
+
+        <!-- New Entry Form -->
+        <div style="background:rgba(0,0,0,0.25); border-radius:10px; padding:16px; margin-bottom:18px; border:1px solid rgba(0,224,255,0.12);">
+          <h4 style="margin-top:0; color:#00e0ff;"> Record New Meeting</h4>
+          <div class="grid-inputs" style="grid-template-columns:1fr 1fr; gap:12px;">
+            <div>
+              <label style="font-size:12px; color:#00e0ff; font-weight:bold;">Meeting Title</label>
+              <input type="text" id="minuteTitle" placeholder="e.g. Monthly AGM - July 2026" style="margin-bottom:0;">
+            </div>
+            <div>
+              <label style="font-size:12px; color:#00e0ff; font-weight:bold;">Date</label>
+              <input type="date" id="minuteDate" placeholder="Select meeting date" style="margin-bottom:0;">
+            </div>
+            <div>
+              <label style="font-size:12px; color:#00e0ff; font-weight:bold;">Venue / Location</label>
+              <input type="text" id="minuteVenue" placeholder="e.g. Chama Hall, Eldoret" style="margin-bottom:0;">
+            </div>
+            <div>
+              <label style="font-size:12px; color:#00e0ff; font-weight:bold;">Chairperson</label>
+              <input type="text" id="minuteChair" placeholder="e.g. Jane Wanjiru" style="margin-bottom:0;">
+            </div>
+            <div style="grid-column:1/-1;">
+              <label style="font-size:12px; color:#00e0ff; font-weight:bold;">Members Present (comma-separated)</label>
+              <input type="text" id="minuteAttendees" placeholder="e.g. John Kamau, Mary Achieng, Peter Mwangi" style="margin-bottom:0;">
+            </div>
+            <div style="grid-column:1/-1;">
+              <label style="font-size:12px; color:#00e0ff; font-weight:bold;">Agenda Items</label>
+              <textarea id="minuteAgenda" rows="3" placeholder="List agenda topics, one per line..." style="width:100%; border-radius:8px; background:rgba(255,255,255,0.07); border:1px solid rgba(0,224,255,0.2); color:#e8eaf6; padding:10px; font-family:inherit; font-size:13px; resize:vertical;"></textarea>
+            </div>
+            <div style="grid-column:1/-1;">
+              <label style="font-size:12px; color:#00e0ff; font-weight:bold;">Minutes / Discussion Notes</label>
+              <textarea id="minuteBody" rows="5" placeholder="Full meeting notes, decisions made, resolutions, action items..." style="width:100%; border-radius:8px; background:rgba(255,255,255,0.07); border:1px solid rgba(0,224,255,0.2); color:#e8eaf6; padding:10px; font-family:inherit; font-size:13px; resize:vertical;"></textarea>
+            </div>
+            <div>
+              <label style="font-size:12px; color:#00e0ff; font-weight:bold;">Next Meeting Date</label>
+              <input type="date" id="minuteNextDate" placeholder="Select next meeting date" style="margin-bottom:0;">
+            </div>
+            <div>
+              <label style="font-size:12px; color:#00e0ff; font-weight:bold;">Secretary Name</label>
+              <input type="text" id="minuteSecretary" placeholder="Recording Secretary" style="margin-bottom:0;">
+            </div>
+          </div>
+          <button class="action-btn" style="width:100%; background:#009688; margin-top:14px; font-size:14px;" onclick="saveMinuteRecord()">
+             Save Meeting Minutes
+          </button>
+        </div>
+
+        <!-- Registry List -->
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <h4 style="margin:0; color:#81c784;"> Saved Minutes Registry</h4>
+          <div style="display:flex; gap:8px;">
+            <input type="text" id="minuteSearchInput" oninput="filterMinuteRegistry()" placeholder="Search by title or date..." style="width:200px; margin-bottom:0; font-size:12px; padding:6px 10px;">
+            <button class="action-btn" style="background:#0077ff; font-size:11px; padding:6px 10px;" onclick="loadMinuteRegistry()"> Refresh</button>
+            <button class="action-btn" style="background:#9c27b0; font-size:11px; padding:6px 10px;" onclick="downloadMinutesReport()"> Compile & Download</button>
+          </div>
+        </div>
+        <div id="minuteRegistryList" style="max-height:420px; overflow-y:auto;">
+          <div style="opacity:0.6; font-style:italic; padding:12px;">Loading minutes registry...</div>
+        </div>
+      </div>
+
     </div>
 
-    <!-- ══════════════════════════════════════════════════════
+    <!--
          SECTION 4: REPAYMENTS LEDGER
-    ══════════════════════════════════════════════════════ -->
+     -->
     <div id="repayments" class="section" style="display:none;">
       <div style="display: flex; justify-content: space-between; align-items: center;">
         <h2>Repayments Ledger Tracking</h2>
@@ -1115,9 +1251,9 @@
       </table>
     </div>
 
-    <!-- ══════════════════════════════════════════════════════
+    <!--
          SECTION 5: SYSTEM LOGS
-    ══════════════════════════════════════════════════════ -->
+     -->
     <div id="notifications" class="section" style="display:none;">
       <h2>Notifications Panel (System Action History Logs)</h2>
       <p>System tracking records and live database modifications log trail:</p>
@@ -1130,9 +1266,9 @@
       <div id="notificationFeed"></div>
     </div>
 
-    <!-- ══════════════════════════════════════════════════════
+    <!--
          SECTION 6: AUTOMATION (Items 1 & 2 only)
-    ══════════════════════════════════════════════════════ -->
+     -->
     <div id="automation" class="section" style="display:none;">
       <h2>Automation Console</h2>
 
@@ -1141,7 +1277,7 @@
         style="background:rgba(0,0,0,0.15); padding:15px; border-radius:8px; margin-bottom:15px; border:1px solid rgba(255,255,255,0.05);">
         <h3>1. Admin Email Management</h3>
         <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
-          <input type="email" id="automationEmail" placeholder="Enter admin email context address"
+          <input type="email" id="automationEmail" name="email" autocomplete="email" placeholder="Enter admin email context address"
             style="flex:1; min-width:200px;">
           <button class="action-btn" style="margin:0;" onclick="addAutomationAdmin()">Register Admin</button>
           <button class="btn-del" style="margin:0; padding:0 15px;" onclick="clearAutomationAdminInput()">Clear</button>
@@ -1216,9 +1352,9 @@
       </div>
     </div>
 
-    <!-- ══════════════════════════════════════════════════════
+    <!--
          SECTION 7: CONTROL SECTOR DASHBOARD
-    ══════════════════════════════════════════════════════ -->
+     -->
     <div id="controlSector" class="section" style="display:none;">
       <h2>Dashboard - Loan Management System</h2>
       <p>Real-time overview of loan applications, approvals, disbursements, and repayments.</p>
@@ -1235,40 +1371,40 @@
         <div class="dashboard-tile"
           style="cursor:pointer; background:rgba(0,150,255,0.1); border-left:4px solid #0096ff; padding:15px; border-radius:8px;"
           onclick="showSection('loans')">
-          <div style="font-size:24px; margin-bottom:8px;">📋</div>
+          <div style="font-size:24px; margin-bottom:8px;"></div>
           <div style="font-size:12px; opacity:0.7; text-transform:uppercase;">1. Loan Applications</div>
           <div id="tile-loanApplications" style="font-size:28px; font-weight:bold; margin-top:8px; color:#0096ff;">0
           </div>
           <button class="action-btn" style="margin-top:10px; padding:6px 10px; font-size:11px; width:100%;"
-            onclick="event.stopPropagation(); showSection('loans')">Go to Loans →</button>
+            onclick="event.stopPropagation(); showSection('loans')">Go to Loans -></button>
         </div>
 
         <div class="dashboard-tile"
           style="cursor:pointer; background:rgba(76,175,80,0.1); border-left:4px solid #4caf50; padding:15px; border-radius:8px;"
           onclick="showSection('loans')">
-          <div style="font-size:24px; margin-bottom:8px;">✅</div>
+          <div style="font-size:24px; margin-bottom:8px;"></div>
           <div style="font-size:12px; opacity:0.7; text-transform:uppercase;">2. Approved Loans</div>
           <div id="tile-approvedLoans" style="font-size:28px; font-weight:bold; margin-top:8px; color:#4caf50;">0</div>
           <button class="action-btn"
             style="margin-top:10px; padding:6px 10px; font-size:11px; width:100%; background:#4caf50;"
-            onclick="event.stopPropagation(); showSection('members')">View Approved →</button>
+            onclick="event.stopPropagation(); showSection('members')">View Approved -></button>
         </div>
 
         <div class="dashboard-tile"
           style="cursor:pointer; background:rgba(244,67,54,0.1); border-left:4px solid #f44336; padding:15px; border-radius:8px;"
           onclick="showSection('members')">
-          <div style="font-size:24px; margin-bottom:8px;">❌</div>
+          <div style="font-size:24px; margin-bottom:8px;"></div>
           <div style="font-size:12px; opacity:0.7; text-transform:uppercase;">3. Denied Loans</div>
           <div id="tile-deniedLoans" style="font-size:28px; font-weight:bold; margin-top:8px; color:#f44336;">0</div>
           <button class="action-btn"
             style="margin-top:10px; padding:6px 10px; font-size:11px; width:100%; background:#f44336;"
-            onclick="event.stopPropagation(); showSection('members')">View Denied →</button>
+            onclick="event.stopPropagation(); showSection('members')">View Denied -></button>
         </div>
 
         <div class="dashboard-tile"
           style="cursor:pointer; background:rgba(76,175,80,0.15); border-left:4px solid #81c784; padding:15px; border-radius:8px;"
           onclick="showSection('loans')">
-          <div style="font-size:24px; margin-bottom:8px;">💰</div>
+          <div style="font-size:24px; margin-bottom:8px;"></div>
           <div style="font-size:12px; opacity:0.7; text-transform:uppercase;">4. Disbursed Loans</div>
           <div id="tile-disbursedLoans" style="font-size:28px; font-weight:bold; margin-top:8px; color:#81c784;">0</div>
         </div>
@@ -1276,19 +1412,19 @@
         <div class="dashboard-tile"
           style="cursor:pointer; background:rgba(255,152,0,0.1); border-left:4px solid #ff9800; padding:15px; border-radius:8px;"
           onclick="showSection('repayments')">
-          <div style="font-size:24px; margin-bottom:8px;">📊</div>
+          <div style="font-size:24px; margin-bottom:8px;"></div>
           <div style="font-size:12px; opacity:0.7; text-transform:uppercase;">5. Repayment Records</div>
           <div id="tile-repaymentRecords" style="font-size:28px; font-weight:bold; margin-top:8px; color:#ff9800;">0
           </div>
           <button class="action-btn"
             style="margin-top:10px; padding:6px 10px; font-size:11px; width:100%; background:#ff9800; color:#000;"
-            onclick="event.stopPropagation(); showSection('repayments')">View Ledger →</button>
+            onclick="event.stopPropagation(); showSection('repayments')">View Ledger -></button>
         </div>
 
         <div class="dashboard-tile"
           style="cursor:pointer; background:rgba(244,67,54,0.1); border-left:4px solid #f44336; padding:15px; border-radius:8px;"
           onclick="showSection('loans')">
-          <div style="font-size:24px; margin-bottom:8px;">⚠️</div>
+          <div style="font-size:24px; margin-bottom:8px;"></div>
           <div style="font-size:12px; opacity:0.7; text-transform:uppercase;">6. Overdue Loans</div>
           <div id="tile-overdueLoans" style="font-size:28px; font-weight:bold; margin-top:8px; color:#f44336;">0</div>
         </div>
@@ -1296,18 +1432,18 @@
         <div class="dashboard-tile"
           style="cursor:pointer; background:rgba(156,39,176,0.1); border-left:4px solid #9c27b0; padding:15px; border-radius:8px;"
           onclick="showSection('members')">
-          <div style="font-size:24px; margin-bottom:8px;">👥</div>
+          <div style="font-size:24px; margin-bottom:8px;"></div>
           <div style="font-size:12px; opacity:0.7; text-transform:uppercase;">7. Borrowers</div>
           <div id="tile-borrowers" style="font-size:28px; font-weight:bold; margin-top:8px; color:#9c27b0;">0</div>
           <button class="action-btn"
             style="margin-top:10px; padding:6px 10px; font-size:11px; width:100%; background:#9c27b0;"
-            onclick="event.stopPropagation(); showNewLoanForm()">+ New Loan →</button>
+            onclick="event.stopPropagation(); showNewLoanForm()">+ New Loan -></button>
         </div>
 
         <div class="dashboard-tile"
           style="cursor:pointer; background:rgba(233,30,99,0.1); border-left:4px solid #e91e63; padding:15px; border-radius:8px;"
           onclick="showSection('loans')">
-          <div style="font-size:24px; margin-bottom:8px;">📦</div>
+          <div style="font-size:24px; margin-bottom:8px;"></div>
           <div style="font-size:12px; opacity:0.7; text-transform:uppercase;">8. Loan Products</div>
           <div id="tile-loanProducts" style="font-size:28px; font-weight:bold; margin-top:8px; color:#e91e63;">0</div>
         </div>
@@ -1315,7 +1451,7 @@
         <div class="dashboard-tile"
           style="cursor:pointer; background:rgba(0,188,212,0.1); border-left:4px solid #00bcd4; padding:15px; border-radius:8px;"
           onclick="showSection('secretaryHub')">
-          <div style="font-size:24px; margin-bottom:8px;">👤</div>
+          <div style="font-size:24px; margin-bottom:8px;"></div>
           <div style="font-size:12px; opacity:0.7; text-transform:uppercase;">9. Users</div>
           <div id="tile-users" style="font-size:28px; font-weight:bold; margin-top:8px; color:#00bcd4;">0</div>
         </div>
@@ -1323,7 +1459,7 @@
         <div class="dashboard-tile"
           style="cursor:pointer; background:rgba(255,193,7,0.1); border-left:4px solid #ffc107; padding:15px; border-radius:8px;"
           onclick="showSection('loans')">
-          <div style="font-size:24px; margin-bottom:8px;">💹</div>
+          <div style="font-size:24px; margin-bottom:8px;"></div>
           <div style="font-size:12px; opacity:0.7; text-transform:uppercase;">10. Total Active Loans</div>
           <div id="tile-activeLoans" style="font-size:28px; font-weight:bold; margin-top:8px; color:#ffc107;">0</div>
         </div>
@@ -1336,17 +1472,17 @@
           <button class="action-btn" onclick="showSection('members')">+ Add Member</button>
           <button class="action-btn" style="background:#4caf50;" onclick="showNewLoanForm()">+ New Loan
             Application</button>
-          <button class="action-btn" style="background:#ff9800;" onclick="showSection('repayments')">📄 View
+          <button class="action-btn" style="background:#ff9800;" onclick="showSection('repayments')"> View
             Repayments</button>
-          <button class="action-btn" style="background:#9c27b0;" onclick="exportLoansToCSV()">📥 Export Loans
+          <button class="action-btn" style="background:#9c27b0;" onclick="exportLoansToCSV()"> Export Loans
             CSV</button>
         </div>
       </div>
     </div>
 
-    <!-- ══════════════════════════════════════════════════════
+    <!--
          SECTION: CORPORATE PORTAL (SHMS EXPANSION)
-    ══════════════════════════════════════════════════════ -->
+     -->
     <div id="corporatePortal" class="section" style="display:none;">
       <h2>Corporate Governance & SHMS Hub</h2>
       <p style="opacity: 0.8; margin-top: -10px; margin-bottom: 20px;">Centralized portal for compliance, meetings,
@@ -1356,7 +1492,7 @@
 
         <!-- 1. Task & Ticket Routing -->
         <div class="hub-module-card">
-          <h3>🔄 Task & Ticket Routing Engine</h3>
+          <h3> Task & Ticket Routing Engine</h3>
           <p style="font-size:12px; opacity:0.8;">Automatically assigns tasks to available secretaries based on
             workload.</p>
           <div style="background:rgba(0,0,0,0.2); padding:10px; border-radius:6px; margin-bottom:12px;">
@@ -1395,7 +1531,7 @@
 
         <!-- 2. Room Booking & Calendar -->
         <div class="hub-module-card">
-          <h3>📅 Calendar & Meeting Coordinator</h3>
+          <h3> Calendar & Meeting Coordinator</h3>
           <p style="font-size:12px; opacity:0.8;">Manages rooms and schedules without double-booking.</p>
           <div style="background:rgba(0,0,0,0.2); padding:10px; border-radius:6px; margin-bottom:12px;">
             <label style="font-size:11px; font-weight:bold; color:#4caf50;">Book a Boardroom</label>
@@ -1439,7 +1575,7 @@
 
         <!-- 3. Document Control Hub (AWS S3) -->
         <div class="hub-module-card">
-          <h3>📂 Document Control & Signatures</h3>
+          <h3> Document Control & Signatures</h3>
           <p style="font-size:12px; opacity:0.8;">Secure template repository integrated with AWS S3.</p>
           <div style="background:rgba(0,0,0,0.2); padding:10px; border-radius:6px; margin-bottom:12px;">
             <label style="font-size:11px; font-weight:bold; color:#9c27b0;">Simulate S3 Document Upload</label>
@@ -1459,7 +1595,7 @@
 
         <!-- 4. Consolidated Communication Feed -->
         <div class="hub-module-card">
-          <h3>💬 Unified Communication Center</h3>
+          <h3> Unified Communication Center</h3>
           <p style="font-size:12px; opacity:0.8;">Consolidated dashboard for email, visitor notifications & chats.</p>
           <div style="background:rgba(0,0,0,0.2); padding:10px; border-radius:6px; margin-bottom:12px;">
             <label style="font-size:11px; font-weight:bold; color:#ff9800;">Log Incoming Interaction</label>
@@ -1489,7 +1625,7 @@
 
         <!-- 5. Travel & Expense Tracking (S3 Integrated) -->
         <div class="hub-module-card">
-          <h3>✈️ Travel & Expense Coordinator</h3>
+          <h3> Travel & Expense Coordinator</h3>
           <p style="font-size:12px; opacity:0.8;">Flight itineraries and receipt expense reporting via S3.</p>
 
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px;">
@@ -1534,7 +1670,7 @@
 
         <!-- 6. Performance Analytics (Full-width telemetry dashboard) -->
         <div class="hub-module-card" style="grid-column: 1 / -1;">
-          <h3>📊 Telemetry & Performance Analytics Panel</h3>
+          <h3> Telemetry & Performance Analytics Panel</h3>
           <p style="font-size:12px; opacity:0.8;">Real-time resource capacity levels, task completion rates, and
             workload capacity thresholds.</p>
 
@@ -1560,9 +1696,9 @@
       </div>
     </div>
 
-    <!-- ══════════════════════════════════════════════════════
+    <!--
          SECTION 8: SETTINGS
-    ══════════════════════════════════════════════════════ -->
+     -->
     <div id="settings" class="section" style="display:none;">
       <h2>System Core Settings</h2>
 
@@ -1573,7 +1709,7 @@
 
       <!-- Typography -->
       <h3>Typography Configuration</h3>
-      <p style="font-size:13px; opacity:0.7; margin-top:-8px;">Select new Font Family — updates instantly across all
+      <p style="font-size:13px; opacity:0.7; margin-top:-8px;">Select new Font Family - updates instantly across all
         views.</p>
       <select id="fontSelect" onchange="changeFont()">
         <option value="Poppins">Poppins</option>
@@ -1595,7 +1731,7 @@
 
       <!-- Theme Engine -->
       <h3>Theme Engine Palette</h3>
-      <p style="font-size:13px; opacity:0.7; margin-top:-8px;">Cycle through 1–10 aesthetic skin choices — updates app
+      <p style="font-size:13px; opacity:0.7; margin-top:-8px;">Cycle through 1-10 aesthetic skin choices - updates app
         background, cards and tables.</p>
       <select id="themeSelect" onchange="applyTheme()">
         <option value="gradient">1. Default Midnight Gradient</option>
@@ -1612,7 +1748,7 @@
 
       <!-- Reset -->
       <h3>System Reset</h3>
-      <p style="font-size:13px; opacity:0.7; margin-top:-8px;">Press the orange Reset button — browser will ask you to
+      <p style="font-size:13px; opacity:0.7; margin-top:-8px;">Press the orange Reset button - browser will ask you to
         confirm before clearing all cache.</p>
       <button class="action-btn" style="background:#ff9800;" onclick="resetSettings()">Reset App Environment</button>
     </div>
@@ -1622,31 +1758,30 @@
   <button class="fab" onclick="showSection('members')">+</button>
 
   <script src="home.js"></script>
-  <script src="home-listeners.js"></script>
   <script>
     async function promptDisableBlur() {
       // First, fetch current state
-      let currentState = true;
+      let currentState = document.body.classList.contains("home-admin-locked");
       try {
          const res = await fetch('/api/settings/blur');
          const data = await res.json();
-         currentState = data.blurEnabled;
+         currentState = Boolean(currentState || data.blurEnabled);
       } catch(e) {}
-      
+
       const newState = !currentState;
-      const actionText = newState ? "Enable Screen Blur" : "Block Screen Blur";
+      const actionText = newState ? "Block Screen Blur" : "Unblock Screen Blur";
 
       const overlay = document.createElement("div");
       overlay.id = "disableBlurModal";
       overlay.style.cssText = "position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(0,0,0,0.8); z-index:100000; display:flex; justify-content:center; align-items:center;";
-      
+
       const modal = document.createElement("div");
       modal.style.cssText = "background:#1a1a2e; border:1px solid #00e0ff; border-radius:10px; padding:25px; width:300px; text-align:center; box-shadow:0 0 20px rgba(0,224,255,0.3);";
-      
+
       const title = document.createElement("h3");
       title.innerText = actionText;
       title.style.cssText = "color:#fff; margin-top:0; margin-bottom:15px;";
-      
+
       const inputWrap = document.createElement("div");
       inputWrap.style.cssText = "position: relative; margin-bottom: 15px;";
 
@@ -1654,7 +1789,7 @@
       input.type = "password";
       input.placeholder = "Enter admin password...";
       input.style.cssText = "width:100%; padding:10px; padding-right:40px; border-radius:5px; border:1px solid rgba(255,255,255,0.2); background:rgba(0,0,0,0.5); color:#fff; box-sizing:border-box;";
-      
+
       const eyeIcon = document.createElement("i");
       eyeIcon.className = "fas fa-eye";
       eyeIcon.style.cssText = "position: absolute; right: 10px; top: 12px; color: #aaa; cursor: pointer;";
@@ -1674,20 +1809,20 @@
       const btnGroup = document.createElement("div");
       btnGroup.style.display = "flex";
       btnGroup.style.gap = "10px";
-      
+
       const btnOk = document.createElement("button");
       btnOk.innerText = "Confirm";
       btnOk.style.cssText = "flex:1; padding:8px; background:#4caf50; color:#fff; border:none; border-radius:5px; cursor:pointer;";
-      
+
       const btnCancel = document.createElement("button");
       btnCancel.innerText = "Cancel";
       btnCancel.style.cssText = "flex:1; padding:8px; background:#f44336; color:#fff; border:none; border-radius:5px; cursor:pointer;";
-      
+
       btnOk.onclick = async () => {
          const pass = input.value;
          if(!pass) return alert("Enter admin password.");
          btnOk.innerText = "Processing...";
-         
+
          try {
              const res = await fetch('/api/settings/blur', {
                  method: 'POST',
@@ -1696,8 +1831,10 @@
              });
              const data = await res.json();
              if (data.status === 'success') {
-                 alert("Screen blur state updated successfully.");
+                 alert(data.blurEnabled ? "Screen blur blocked successfully." : "Screen blur unblocked successfully.");
                  document.body.removeChild(overlay);
+                 if (!data.blurEnabled) sessionStorage.removeItem('homeSessionTimedOut');
+                 if (data.blurEnabled) sessionStorage.setItem('homeSessionTimedOut', 'true');
                  applyBlurState(data.blurEnabled);
              } else {
                  alert("Error: " + data.message);
@@ -1708,17 +1845,17 @@
              btnOk.innerText = "Confirm";
          }
       };
-      
+
       btnCancel.onclick = () => document.body.removeChild(overlay);
-      
+
       btnGroup.appendChild(btnCancel);
       btnGroup.appendChild(btnOk);
-      
+
       modal.appendChild(title);
       modal.appendChild(inputWrap);
       modal.appendChild(btnGroup);
       overlay.appendChild(modal);
-      
+
       document.body.appendChild(overlay);
       input.focus();
     }
@@ -1726,7 +1863,8 @@
     function applyBlurState(enabled) {
         let adminGate = document.getElementById("adminAuthGate");
         const bgCarousel = document.getElementById("bg-carousel");
-        
+        document.body.classList.toggle("home-admin-locked", Boolean(enabled));
+
         if (!enabled) {
             if (adminGate) {
                 adminGate.classList.add("gate-dissolving");
@@ -1746,10 +1884,11 @@
                 adminGate.id = "adminAuthGate";
                 adminGate.innerHTML = `
                     <div class="admin-gate-card">
-                        <i class="fas fa-lock" style="font-size: 3rem; color: #00e0ff; margin-bottom: 20px;"></i>
-                        <h2 style="color: #fff; margin-bottom: 10px; border: none;">System Locked</h2>
-                        <p style="color: #aaa; margin-bottom: 25px; font-size: 14px;">The administrative console has been locked. Enter the master password to regain access.</p>
-                        <button onclick="promptDisableBlur()" style="padding: 12px 24px; background: linear-gradient(45deg, #0077ff, #00e0ff); border: none; border-radius: 8px; color: #fff; font-weight: bold; cursor: pointer; width: 100%;">Unlock Console</button>
+                        <div class="public-access-lock">LOCKED</div>
+                        <h2 style="color: #fff; margin-bottom: 10px; border: none;">Access Restricted</h2>
+                        <p style="color: #aaa; margin-bottom: 25px; font-size: 14px;">The administrative console is locked. Use the admin password to unlock, or open the member Access Portal.</p>
+                        <button onclick="promptDisableBlur()" class="admin-gate-btn">Unlock Console</button>
+                        <button onclick="window.location.href='member.html#access'" class="admin-gate-btn" style="background:#ff9800;color:#fff;">Access Portal</button>
                     </div>
                 `;
                 document.body.appendChild(adminGate);
@@ -1766,23 +1905,38 @@
 
     // Apply the disable blur effect logic on page load
     window.addEventListener("DOMContentLoaded", async () => {
-        const savedDisableBlur = localStorage.getItem('disableBlurEffect') === 'true';
-        if (savedDisableBlur) {
-            applyBlurState(false);
-            return;
-        }
-
         try {
             const res = await fetch('/api/settings/blur');
             const data = await res.json();
-            applyBlurState(data.blurEnabled === false ? false : true);
-        } catch(e) {
-            console.error('Blur state restore failed:', e);
-            // Preserve secure gate behavior on refresh when blur status cannot be resolved.
-            applyBlurState(true);
-        }
+            applyBlurState(Boolean(data.blurEnabled || sessionStorage.getItem('homeSessionTimedOut') === 'true'));
+        } catch(e) {}
     });
   </script>
+  <!-- Deleted Records Tracker Modal Popup -->
+  <div id="deletedRecordsModal" style="display: none; position: fixed; inset: 0; z-index: 10000; background: rgba(10, 18, 40, 0.85); backdrop-filter: blur(15px); -webkit-backdrop-filter: blur(15px); align-items: center; justify-content: center; animation: gateAppear 0.3s ease-out;">
+    <div style="background: #111b2f; border: 1px solid rgba(0, 224, 255, 0.3); border-radius: 12px; padding: 25px; width: 90%; max-width: 800px; box-shadow: 0 10px 40px rgba(0,0,0,0.8); max-height: 85vh; overflow-y: auto;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 10px;">
+        <h3 style="margin: 0; color: #00e0ff; display: flex; align-items: center; gap: 8px;"><i class="fas fa-trash-alt"></i> Deleted Member & Transaction Tracker</h3>
+        <button onclick="document.getElementById('deletedRecordsModal').style.display = 'none'" style="background: none; border: none; font-size: 20px; color: #aaa; cursor: pointer; transition: color 0.2s;" onmouseover="this.style.color='#f44336'" onmouseout="this.style.color='#aaa'">x</button>
+      </div>
+      <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 13px;">
+        <thead>
+          <tr style="border-bottom: 2px solid rgba(0,224,255,0.2); color: #00e0ff; font-weight: bold;">
+            <th style="padding: 10px 6px; width: 8%;">#</th>
+            <th style="padding: 10px 6px; width: 22%;">Tracking ID</th>
+            <th style="padding: 10px 6px; width: 35%;">Borrower Name</th>
+            <th style="padding: 10px 6px; width: 20%;">Amount (KES)</th>
+            <th style="padding: 10px 6px; width: 15%;">Status</th>
+          </tr>
+        </thead>
+        <tbody id="deletedRecordsTableBody" style="color: #ccc;">
+          <tr>
+            <td colspan="5" style="text-align: center; padding: 20px; opacity: 0.6; font-style: italic;">No deleted transaction records compiled.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
 </body>
 
 </html>

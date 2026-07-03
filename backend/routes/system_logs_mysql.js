@@ -48,7 +48,7 @@ router.get('/all', async (req, res) => {
 });
 
 // DELETE /api/logs/delete
-// body: { ids: [...] }  — delete only selected
+// body: { ids: [...] }  - delete only selected
 router.delete('/delete', async (req, res) => {
   try {
     const { ids } = req.body || {};
@@ -67,7 +67,7 @@ router.delete('/delete', async (req, res) => {
 });
 
 // DELETE /api/logs/keep
-// body: { ids: [...] }  — keep only selected, delete all others
+// body: { ids: [...] }  - keep only selected, delete all others
 router.delete('/keep', async (req, res) => {
   try {
     const { ids } = req.body || {};

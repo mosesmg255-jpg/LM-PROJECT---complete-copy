@@ -1,6 +1,6 @@
 /**
  * ================================================================
- * MAIN SAFEGUARD — Backend API Routes (MySQL / Sequelize raw queries)
+ * MAIN SAFEGUARD - Backend API Routes (MySQL / Sequelize raw queries)
  * Provides CRUD endpoints for all 6 safeguard modules.
  * ================================================================
  */
@@ -8,15 +8,15 @@ const express = require('express');
 const router = express.Router();
 const { sequelize } = require('../models');
 
-// ── Helper: run raw query ──────────────────────────────────────
+//  Helper: run raw query 
 async function query(sql, replacements = []) {
   const [rows] = await sequelize.query(sql, { replacements });
   return rows;
 }
 
-// ═══════════════════════════════════════════════════════════════
+// 
 // 1. BUDGETS & ACCOUNTS
-// ═══════════════════════════════════════════════════════════════
+// 
 router.get('/budgets', async (req, res) => {
   try {
     const rows = await query('SELECT * FROM safeguard_budgets_accounts ORDER BY fiscal_year DESC, created_at DESC');
@@ -80,9 +80,9 @@ router.delete('/budgets/:id', async (req, res) => {
   }
 });
 
-// ═══════════════════════════════════════════════════════════════
+// 
 // 2. COMPLIANCE LOGS
-// ═══════════════════════════════════════════════════════════════
+// 
 router.get('/compliance', async (req, res) => {
   try {
     const rows = await query('SELECT * FROM safeguard_compliance_logs ORDER BY created_at DESC');
@@ -114,9 +114,9 @@ router.post('/compliance', async (req, res) => {
   }
 });
 
-// ═══════════════════════════════════════════════════════════════
+// 
 // 3. FUNDING SOURCES
-// ═══════════════════════════════════════════════════════════════
+// 
 router.get('/funding', async (req, res) => {
   try {
     const rows = await query('SELECT * FROM safeguard_funding_sources ORDER BY created_at DESC');
@@ -171,9 +171,9 @@ router.put('/funding/:id', async (req, res) => {
   }
 });
 
-// ═══════════════════════════════════════════════════════════════
+// 
 // 4. FINANCIAL FORECASTS
-// ═══════════════════════════════════════════════════════════════
+// 
 router.get('/forecasts', async (req, res) => {
   try {
     const rows = await query('SELECT * FROM safeguard_financial_forecasts ORDER BY fiscal_year DESC, created_at DESC');
@@ -240,9 +240,9 @@ router.put('/forecasts/:id', async (req, res) => {
   }
 });
 
-// ═══════════════════════════════════════════════════════════════
+// 
 // 5. BANK LEDGERS
-// ═══════════════════════════════════════════════════════════════
+// 
 router.get('/bank-ledgers', async (req, res) => {
   try {
     const rows = await query('SELECT * FROM safeguard_bank_ledgers ORDER BY transaction_date DESC, created_at DESC');
@@ -286,9 +286,9 @@ router.get('/bank-ledgers/flagged', async (req, res) => {
   }
 });
 
-// ═══════════════════════════════════════════════════════════════
+// 
 // 6. FIXED ASSETS & INSURANCE
-// ═══════════════════════════════════════════════════════════════
+// 
 router.get('/assets', async (req, res) => {
   try {
     const rows = await query('SELECT * FROM safeguard_fixed_assets_insurance ORDER BY created_at DESC');
@@ -377,9 +377,9 @@ router.get('/insurance-alerts', async (req, res) => {
   }
 });
 
-// ═══════════════════════════════════════════════════════════════
+// 
 // AGGREGATE STATS (for dashboard summary tiles)
-// ═══════════════════════════════════════════════════════════════
+// 
 router.get('/stats', async (req, res) => {
   try {
     const [budgetStats] = await query(

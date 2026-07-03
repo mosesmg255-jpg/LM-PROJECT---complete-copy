@@ -61,7 +61,7 @@ function showRecoveryUI(e) {
     if(e) e.preventDefault();
     const modal = document.getElementById('recoveryModal');
     if (modal.style.display === 'block') {
-        // Already open — close it
+        // Already open - close it
         hideRecoveryUI();
     } else {
         // Open and reset to step 1

@@ -43,11 +43,11 @@ async function testBulkApproval() {
     const pending2 = pools.data.pending.find(m => m.email === test2);
 
     if (!pending1 || !pending2) {
-        console.error("❌ Failed: Test users did not appear in the pending pool.");
+        console.error(" Failed: Test users did not appear in the pending pool.");
         return;
     }
     
-    console.log(`✅ Verified both test users are in the PENDING queue. (IDs: ${pending1.id}, ${pending2.id})`);
+    console.log(` Verified both test users are in the PENDING queue. (IDs: ${pending1.id}, ${pending2.id})`);
 
     // 3. Simulate Bulk Approve
     console.log(`\n[3] Simulating bulkApproveMembers() from home.js...`);
@@ -69,11 +69,11 @@ async function testBulkApproval() {
     const stillPending2 = pools.data.pending.find(m => m.email === test2);
 
     if (approved1 && approved2 && !stillPending1 && !stillPending2) {
-        console.log(`✅ Success! Both users successfully moved from the pending queue to the approved_members database.`);
+        console.log(` Success! Both users successfully moved from the pending queue to the approved_members database.`);
         console.log(`   - Approved User 1: ${approved1.full_name} (${approved1.email})`);
         console.log(`   - Approved User 2: ${approved2.full_name} (${approved2.email})`);
     } else {
-        console.error("❌ Failed: Users did not correctly move to the approved table.");
+        console.error(" Failed: Users did not correctly move to the approved table.");
     }
 }
 

@@ -8,7 +8,7 @@ function scrollToCard(elementId) {
 
 
 // Scroll Target Interface Slider Coordinator
-// Duplicate scrollToCard removed – original function retained above
+// Duplicate scrollToCard removed - original function retained above
 
 
 // 10-Tier Theme Switch Sync Module Loader (Loads settings saved from home.html)

@@ -6,7 +6,7 @@ const router = express.Router();
 function ok(res, data) { return res.json({ status: 'success', message: 'OK', data }); }
 function fail(res, code, message) { return res.status(code).json({ status: 'fail', message }); }
 
-// ─── SUBSIDIARIES ────────────────────────────────────────────────────────────
+//  SUBSIDIARIES 
 
 // GET /api/treasurer/subsidiaries
 router.get('/subsidiaries', async (req, res) => {
@@ -58,7 +58,7 @@ router.delete('/subsidiaries/delete', async (req, res) => {
   }
 });
 
-// ─── VOTES ───────────────────────────────────────────────────────────────────
+//  VOTES 
 
 // POST /api/treasurer/vote
 // body: { vote_type: 'Approve'|'Abstain'|'Reject', subsidiary_slug }
@@ -102,7 +102,7 @@ router.get('/votes', async (req, res) => {
   }
 });
 
-// ─── MEMBER BALANCE UPDATES ───────────────────────────────────────────────────
+//  MEMBER BALANCE UPDATES 
 
 // POST /api/treasurer/update-balances
 // body: { member_id, loanAmount?, savingsAmount? }
@@ -145,7 +145,7 @@ router.post('/update-balances', async (req, res) => {
   }
 });
 
-// ─── ANALYTICS ────────────────────────────────────────────────────────────────
+//  ANALYTICS 
 
 // GET /api/treasurer/stats
 router.get('/stats', async (req, res) => {

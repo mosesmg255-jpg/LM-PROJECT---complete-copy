@@ -4,7 +4,7 @@ const API = 'http://127.0.0.1:3000/api';
 
 async function deepIntegrationTest() {
     console.log("=========================================");
-    console.log("🚀 DEEP INTEGRATION TEST SUITE STARTED");
+    console.log(" DEEP INTEGRATION TEST SUITE STARTED");
     console.log("=========================================\n");
 
     const results = { passed: 0, failed: 0, errors: [] };
@@ -30,15 +30,15 @@ async function deepIntegrationTest() {
     }
 
     async function test(name, fn) {
-        process.stdout.write(`⏳ [TEST] ${name}... `);
+        process.stdout.write(` [TEST] ${name}... `);
         try {
             await fn();
             results.passed++;
-            console.log(`✅ PASS`);
+            console.log(` PASS`);
         } catch (e) {
             results.failed++;
             results.errors.push({ name, error: e.message });
-            console.log(`❌ FAIL (${e.message})`);
+            console.log(` FAIL (${e.message})`);
         }
     }
 
@@ -48,7 +48,7 @@ async function deepIntegrationTest() {
     const testPin = '9999';
 
     // 1. Members
-    console.log("\n--- 🧑‍💼 MEMBER SUBSYSTEM ---");
+    console.log("\n---  MEMBER SUBSYSTEM ---");
     await test("Register new member", async () => {
         const res = await post('members/create', { 
             full_name: 'Deep Test Member', email: testEmail, phone: '0700111222', password: 'password', pin: testPin 
@@ -68,7 +68,7 @@ async function deepIntegrationTest() {
     });
 
     // 2. Loans
-    console.log("\n--- 💰 LOANS SUBSYSTEM ---");
+    console.log("\n---  LOANS SUBSYSTEM ---");
     await test("Create active loan", async () => {
         if (!testMemberId) throw new Error("No member ID");
         await post('loans/create', {
@@ -83,7 +83,7 @@ async function deepIntegrationTest() {
     });
 
     // 3. System Logs
-    console.log("\n--- 📝 SYSTEM LOGS ---");
+    console.log("\n---  SYSTEM LOGS ---");
     await test("Create audit log", async () => {
         await post('logs/create', { id: `AUDIT-${ts}`, message: 'Deep integration test automated run' });
     });
@@ -95,7 +95,7 @@ async function deepIntegrationTest() {
     });
 
     // 4. Safeguard / Treasurer
-    console.log("\n--- 🛡️ SAFEGUARD / TREASURER ---");
+    console.log("\n---  SAFEGUARD / TREASURER ---");
     await test("Create Operational Budget", async () => {
         await post('safeguard/budgets', {
             budget_name: `Test Budget ${ts}`, category: 'Operating', fiscal_year: 2026, allocated_budget: 1000000
@@ -115,7 +115,7 @@ async function deepIntegrationTest() {
     });
 
     // 5. Corporate Extension
-    console.log("\n--- 🏢 CORPORATE EXPANSION ---");
+    console.log("\n---  CORPORATE EXPANSION ---");
     await test("Create auto-routed Corporate Task", async () => {
         await post('corporate/tasks', {
             title: `Fix Coffee Machine ${ts}`, creator_id: 1, idempotency_key: `key_${ts}`
@@ -145,7 +145,7 @@ async function deepIntegrationTest() {
         console.log("Failure Details:");
         results.errors.forEach(e => console.log(`  - ${e.name}: ${e.error}`));
     } else {
-        console.log("🎉 ALL DEEP INTEGRATION TESTS PASSED. The database and routes are fully healthy.");
+        console.log(" ALL DEEP INTEGRATION TESTS PASSED. The database and routes are fully healthy.");
     }
 }
 

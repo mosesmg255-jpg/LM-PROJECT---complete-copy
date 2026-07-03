@@ -3,17 +3,18 @@ const router = express.Router();
 const { sequelize } = require('../models');
 const bcrypt = require('bcryptjs');
 
-// ─── Ensure settings table exists ────────────────────────────────────────────
 async function ensureSettingsTable() {
     await sequelize.query(`
         CREATE TABLE IF NOT EXISTS app_settings (
             id INT AUTO_INCREMENT PRIMARY KEY,
             setting_key VARCHAR(100) NOT NULL UNIQUE,
-            setting_value VARCHAR(255) NOT NULL,
+            setting_value MEDIUMTEXT NOT NULL,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
         )
     `);
-    // Insert default: blur ENABLED (gate is ON)
+    await sequelize.query(`
+        ALTER TABLE app_settings MODIFY COLUMN setting_value MEDIUMTEXT NOT NULL
+    `).catch(() => {});
     await sequelize.query(`
         INSERT IGNORE INTO app_settings (setting_key, setting_value)
         VALUES ('blur_enabled', 'true')
@@ -21,7 +22,19 @@ async function ensureSettingsTable() {
 }
 ensureSettingsTable().catch(console.error);
 
-// GET /api/settings/blur — public, returns current blur state
+async function verifyAdminPassword(password) {
+    if (!password) return false;
+    const [admins] = await sequelize.query(
+        `SELECT password_hash FROM admins WHERE password_hash IS NOT NULL`
+    );
+    for (const admin of admins) {
+        if (admin.password_hash && await bcrypt.compare(String(password), admin.password_hash)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 router.get('/blur', async (req, res) => {
     try {
         const [rows] = await sequelize.query(
@@ -31,33 +44,39 @@ router.get('/blur', async (req, res) => {
         res.json({ blurEnabled });
     } catch (e) {
         console.error(e);
-        res.json({ blurEnabled: true }); // safe default
+        res.json({ blurEnabled: true });
     }
 });
 
-// POST /api/settings/blur — admin-password-protected toggle
+router.post('/verify-admin-password', async (req, res) => {
+    try {
+        const { password } = req.body || {};
+        const isMatch = await verifyAdminPassword(password);
+        if (!isMatch) return res.json({ status: 'fail', message: 'Incorrect admin password.' });
+        return res.json({ status: 'success', message: 'Admin password verified.' });
+    } catch (e) {
+        console.error(e);
+        return res.json({ status: 'error', message: 'System error.' });
+    }
+});
+
 router.post('/blur', async (req, res) => {
     try {
-        const { password, blurEnabled } = req.body;
+        const { password, blurEnabled } = req.body || {};
         if (!password || blurEnabled === undefined) {
             return res.json({ status: 'fail', message: 'Missing password or state.' });
         }
 
-        // Verify admin password
-        const [admins] = await sequelize.query(
-            `SELECT password_hash FROM admins LIMIT 1`
-        );
-        if (admins.length === 0) {
-            return res.json({ status: 'fail', message: 'No admin account found.' });
-        }
-        const isMatch = await bcrypt.compare(String(password), admins[0].password_hash);
+        const isMatch = await verifyAdminPassword(password);
         if (!isMatch) {
             return res.json({ status: 'fail', message: 'Incorrect admin password.' });
         }
 
         const newValue = blurEnabled ? 'true' : 'false';
         await sequelize.query(
-            `UPDATE app_settings SET setting_value = :val WHERE setting_key = 'blur_enabled'`,
+            `INSERT INTO app_settings (setting_key, setting_value)
+             VALUES ('blur_enabled', :val)
+             ON DUPLICATE KEY UPDATE setting_value = :val`,
             { replacements: { val: newValue } }
         );
         res.json({ status: 'success', blurEnabled });

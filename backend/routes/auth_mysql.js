@@ -1,7 +1,6 @@
 const express = require('express');
 const router = express.Router();
 const { sequelize } = require('../models');
-const logger = require('../logger');
 const bcrypt = require('bcryptjs');
 
 (async () => {
@@ -30,16 +29,10 @@ const bcrypt = require('bcryptjs');
 })();
 
 router.post('/register', async (req, res) => {
-    const start = process.hrtime();
     try {
         const { adminName, adminEmail, adminPassword, adminConfirm, adminPhone } = req.body;
 
         if (!adminName || !adminEmail || !adminPassword || !adminConfirm) {
-            const ipRaw = req.ip || req.connection && req.connection.remoteAddress || req.socket && req.socket.remoteAddress || '';
-            const enc_ip = logger.hashIP(ipRaw);
-            const diff = process.hrtime(start); const ms = (diff[0]*1e3 + diff[1]/1e6).toFixed(2);
-            const session = req.headers['x-session-id'] || req.headers['x-sessionid'] || (req.headers.authorization ? 'tok:'+String(req.headers.authorization).slice(0,12) : '');
-            logger.log('admin.register.fail', { reason: 'missing_fields', duration_ms: ms, session, route: req.originalUrl, enc_ip });
             return res.json({ success: false, redirect: 'invalidcredentials.html' });
         }
 
@@ -81,11 +74,6 @@ router.post('/register', async (req, res) => {
 
         if (existing.length > 0) {
             // User already exists
-            const ipRaw = req.ip || req.connection && req.connection.remoteAddress || req.socket && req.socket.remoteAddress || '';
-            const enc_ip = logger.hashIP(ipRaw);
-            const diff = process.hrtime(start); const ms = (diff[0]*1e3 + diff[1]/1e6).toFixed(2);
-            const session = req.headers['x-session-id'] || req.headers['x-sessionid'] || (req.headers.authorization ? 'tok:'+String(req.headers.authorization).slice(0,12) : '');
-            logger.log('admin.register.fail', { reason: 'exists', adminEmail, duration_ms: ms, session, route: req.originalUrl, enc_ip });
             return res.json({ success: false, redirect: 'popup.html' });
         }
 
@@ -96,35 +84,19 @@ router.post('/register', async (req, res) => {
             { replacements: { name: adminName, email: adminEmail, phone: phoneNormalized, password: passwordHash } }
         );
 
-        const ipRaw = req.ip || req.connection && req.connection.remoteAddress || req.socket && req.socket.remoteAddress || '';
-        const enc_ip = logger.hashIP(ipRaw);
-        const diff = process.hrtime(start); const ms = (diff[0]*1e3 + diff[1]/1e6).toFixed(2);
-        const session = req.headers['x-session-id'] || req.headers['x-sessionid'] || (req.headers.authorization ? 'tok:'+String(req.headers.authorization).slice(0,12) : '');
-        logger.log('admin.register.success', { adminEmail, duration_ms: ms, session, route: req.originalUrl, enc_ip });
         return res.json({ success: true, redirect: 'login.html' });
     } catch (err) {
         console.error('Registration Error:', err);
-        const ipRaw = req.ip || req.connection && req.connection.remoteAddress || req.socket && req.socket.remoteAddress || '';
-        const enc_ip = logger.hashIP(ipRaw);
-        const diff = process.hrtime(start); const ms = (diff[0]*1e3 + diff[1]/1e6).toFixed(2);
-        const session = req.headers['x-session-id'] || req.headers['x-sessionid'] || (req.headers.authorization ? 'tok:'+String(req.headers.authorization).slice(0,12) : '');
-        logger.log('admin.register.error', { error: String(err.message || err), duration_ms: ms, session, route: req.originalUrl, enc_ip });
         return res.json({ success: false, redirect: 'erroredit.html' });
     }
 });
 
 router.post('/login', async (req, res) => {
-    const start = process.hrtime();
     try {
         const { identifier, email, password } = req.body;
         const loginIdentifier = identifier || email;
 
         if (!loginIdentifier || !password) {
-            const ipRaw = req.ip || req.connection && req.connection.remoteAddress || req.socket && req.socket.remoteAddress || '';
-            const enc_ip = logger.hashIP(ipRaw);
-            const diff = process.hrtime(start); const ms = (diff[0]*1e3 + diff[1]/1e6).toFixed(2);
-            const session = req.headers['x-session-id'] || req.headers['x-sessionid'] || (req.headers.authorization ? 'tok:'+String(req.headers.authorization).slice(0,12) : '');
-            logger.log('admin.login.fail', { reason: 'missing_credentials', duration_ms: ms, session, route: req.originalUrl, enc_ip });
             return res.json({ status: 'fail', message: 'Please enter a valid email and password.', redirect: 'invalidcredentials.html' });
         }
 
@@ -134,11 +106,6 @@ router.post('/login', async (req, res) => {
         );
 
         if (users.length === 0) {
-            const ipRaw = req.ip || req.connection && req.connection.remoteAddress || req.socket && req.socket.remoteAddress || '';
-            const enc_ip = logger.hashIP(ipRaw);
-            const diff = process.hrtime(start); const ms = (diff[0]*1e3 + diff[1]/1e6).toFixed(2);
-            const session = req.headers['x-session-id'] || req.headers['x-sessionid'] || (req.headers.authorization ? 'tok:'+String(req.headers.authorization).slice(0,12) : '');
-            logger.log('admin.login.fail', { reason: 'not_found', identifier: loginIdentifier, duration_ms: ms, session, route: req.originalUrl, enc_ip });
             return res.json({ status: 'fail', message: 'Invalid email or password.', redirect: 'invalidcredentials.html' });
         }
 
@@ -146,27 +113,14 @@ router.post('/login', async (req, res) => {
         const isMatch = await bcrypt.compare(password, admin.password_hash);
 
         if (!isMatch) {
-            const ipRaw = req.ip || req.connection && req.connection.remoteAddress || req.socket && req.socket.remoteAddress || '';
-            const enc_ip = logger.hashIP(ipRaw);
-            const diff = process.hrtime(start); const ms = (diff[0]*1e3 + diff[1]/1e6).toFixed(2);
-            const session = req.headers['x-session-id'] || req.headers['x-sessionid'] || (req.headers.authorization ? 'tok:'+String(req.headers.authorization).slice(0,12) : '');
-            logger.log('admin.login.fail', { reason: 'bad_password', identifier: loginIdentifier, duration_ms: ms, session, route: req.originalUrl, enc_ip });
             return res.json({ status: 'fail', message: 'Invalid email or password.', redirect: 'invalidcredentials.html' });
         }
-
-        const ipRaw = req.ip || req.connection && req.connection.remoteAddress || req.socket && req.socket.remoteAddress || '';
-        const enc_ip = logger.hashIP(ipRaw);
-        const diff = process.hrtime(start); const ms = (diff[0]*1e3 + diff[1]/1e6).toFixed(2);
-        const session = req.headers['x-session-id'] || req.headers['x-sessionid'] || (req.headers.authorization ? 'tok:'+String(req.headers.authorization).slice(0,12) : '');
-        logger.log('admin.login.success', { identifier: loginIdentifier, admin_id: admin.id, duration_ms: ms, session, route: req.originalUrl, enc_ip });
 
         // Return success response with redirect path
         return res.json({ status: 'success', message: 'Login successful.', redirect: 'home.html' });
 
     } catch (err) {
         console.error('Login Error:', err);
-        const diff = process.hrtime(start); const ms = (diff[0]*1e3 + diff[1]/1e6).toFixed(2);
-        logger.log('admin.login.error', { error: String(err.message || err), duration_ms: ms, ip: req.ip || req.connection.remoteAddress });
         return res.json({ status: 'error', message: 'A system error occurred.', redirect: 'erroredit.html' });
     }
 });

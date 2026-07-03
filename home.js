@@ -1,21 +1,31 @@
 /**
  * ==========================================================================
- * CORE CHAMA MANAGEMENT MATRIX ENGINE — DB-BACKED (loanmanagement MySQL)
- * All data storage uses /api/* endpoints → loanmanagement database.
+ * CORE CHAMA MANAGEMENT MATRIX ENGINE a" DB-BACKED (loanmanagement MySQL)
+ * All data storage uses /api/* endpoints a' loanmanagement database.
  * localStorage is used ONLY for UI preferences (theme, font, size, bg).
  * ==========================================================================
  */
 
-// ── In-memory working state (populated from DB on load) ───────────────────
+// a"a" In-memory working state (populated from DB on load) a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"
 let membersArray          = [];   // approved members
 let pendingMembers        = [];
 let deniedMembers         = [];
 let notificationsArray    = [];   // fetched from system_logs table
 let checkedNotifications  = [];
 let selectedLoanIds       = [];   // for Loans Dashboard multi-delete
+let allLoansList          = [];   // cache of all active loans
+let generatedMinutesContent = '';
 
 let automationAdmins      = [];   // from automation_admins table
 let scheduledMeetings     = [];   // from scheduled_meetings table
+let activeHomeSection     = localStorage.getItem('activeHomeSection') || 'members';
+let autoRefreshTimer      = null;
+let autoRefreshRunning    = false;
+let draggedAgendaMemberId = '';
+let pointerAgendaDrag     = null;
+let suppressAgendaClick   = false;
+
+const AUTO_REFRESH_INTERVAL_MS = 5000;
 
 let trackingMetrics = {
   deletedProfilesLog:    [],
@@ -23,14 +33,6 @@ let trackingMetrics = {
   capitalFloundLimitSetting: 50000,
   activeFilterMode: 'all'
 };
-
-const PERSISTENT_KEYS = {
-  NAV_SECTION: 'lm_active_section',
-  DELETED_LOANS: 'lm_deleted_loan_records'
-};
-
-let deletedLoanRecords = [];
-let deletedMembersArray = [];
 
 let governanceSuiteState = {
   currentSessionRole: 'Treasurer',
@@ -46,7 +48,7 @@ const SYSTEM_SYNC_KEYS = {
   NOTIFICATIONS: 'memberNotifications'
 };
 
-// ── API Base ──────────────────────────────────────────────────────────────
+// a"a" API Base a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"
 // Use an explicit API base when available; if opened via file:// fallback to localhost:3000
 const API = (function(){
   if (window.__API_BASE__) return window.__API_BASE__;
@@ -55,26 +57,6 @@ const API = (function(){
   } catch(e) {}
   return '/api';
 })();
-
-const NAV_STORAGE_KEY = 'lm_active_section';
-
-function loadDeletedLoanRecords() {
-  const raw = localStorage.getItem(PERSISTENT_KEYS.DELETED_LOANS);
-  try {
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    trackingMetrics.deletedProfilesLog = parsed;
-    return parsed;
-  } catch (e) {
-    return [];
-  }
-}
-
-function saveDeletedLoanRecords(records) {
-  deletedLoanRecords = Array.isArray(records) ? records : [];
-  trackingMetrics.deletedProfilesLog = deletedLoanRecords;
-  localStorage.setItem(PERSISTENT_KEYS.DELETED_LOANS, JSON.stringify(deletedLoanRecords));
-}
 
 async function apiCall(path, options = {}) {
   const url = `${API}/${path}`;
@@ -88,17 +70,12 @@ async function apiCall(path, options = {}) {
   return body.data ?? body;
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 //  BOOT
-// ═══════════════════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 document.addEventListener('DOMContentLoaded', async () => {
   loadCustomStylesFromStorage();
-  deletedLoanRecords = loadDeletedLoanRecords();
-
-  const hashSection = window.location.hash ? window.location.hash.replace('#', '') : null;
-  const storedSection = localStorage.getItem(PERSISTENT_KEYS.NAV_SECTION);
-  const preferredSection = hashSection || storedSection || 'members';
-  showSection(preferredSection);
+  document.querySelectorAll('.section').forEach(s => { s.style.display = 'none'; });
 
   await loadVerificationDashboard();   // members
   await loadNotificationsFromDB();     // system logs
@@ -108,10 +85,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   populateLoanAssigneeDropdown();
 
   renderNotifications();
+  showSection(activeHomeSection);
 
   // Cross-tab sync
   window.addEventListener('storage', async (e) => {
-    if ([SYSTEM_SYNC_KEYS.POOL_UPDATED, SYSTEM_SYNC_KEYS.NOTIFICATIONS, 'memberNotificationsTrigger', 'loans', 'repayments'].includes(e.key)) {
+    if ([SYSTEM_SYNC_KEYS.POOL_UPDATED, SYSTEM_SYNC_KEYS.NOTIFICATIONS, 'loans', 'repayments'].includes(e.key)) {
       await loadVerificationDashboard();
       await loadDashboardTiles();
       await renderLoansTableDashboard();
@@ -122,6 +100,19 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.addEventListener('click', (e) => {
     const dd = document.getElementById('hushedDropdownMenu');
     if (dd && !e.target.closest('.menu-dropdown')) dd.style.display = 'none';
+    if (
+      document.body.classList.contains('sidebar-open') &&
+      window.matchMedia &&
+      window.matchMedia('(max-width: 900px)').matches &&
+      !e.target.closest('.sidebar-nav') &&
+      !e.target.closest('.sidebar-toggle')
+    ) {
+      setSidebarNav(false);
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') setSidebarNav(false);
   });
 
   // Responsive auto-fit: scale main content to fit viewport height when needed
@@ -135,6 +126,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   window.addEventListener('resize', onResize);
   // initial fit
   scaleMainContent();
+  startHomeAutoRefresh();
 });
 
 function scaleMainContent() {
@@ -146,10 +138,22 @@ function scaleMainContent() {
   } catch (e) { console.warn('[scaleMainContent]', e.message); }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
+function setSidebarNav(open) {
+  document.body.classList.toggle('sidebar-open', Boolean(open));
+  const toggle = document.querySelector('.sidebar-toggle');
+  if (toggle) toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+function toggleSidebarNav() {
+  setSidebarNav(!document.body.classList.contains('sidebar-open'));
+}
+
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 //  NAVIGATION
-// ═══════════════════════════════════════════════════════════════════════════
-function showSection(id) {
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
+function showSection(id, options = {}) {
+  activeHomeSection = id || activeHomeSection;
+  try { localStorage.setItem('activeHomeSection', activeHomeSection); } catch (_) {}
   document.querySelectorAll('.section').forEach(s => s.style.display = 'none');
   const target = document.getElementById(id);
   if (target) target.style.display = 'block';
@@ -163,23 +167,68 @@ function showSection(id) {
     }
   });
 
-  localStorage.setItem(NAV_STORAGE_KEY, id);
-  window.location.hash = id;
-
-  if (id === 'secretaryHub')   syncGovernanceDOM();
-  if (id === 'members')        loadVerificationDashboard();
-  if (id === 'automation')     { loadAutomationAdmins(); loadAutomationMeetings(); }
-  if (id === 'controlSector')  loadDashboardTiles();
-  if (id === 'repayments')     renderRepaymentsLedger();
-  if (id === 'notifications')  loadNotificationsFromDB().then(renderNotifications);
-  if (id === 'loans')          renderLoansTableDashboard().then(populateLoanAssigneeDropdown);
-  if (id === 'corporatePortal') loadCorporatePortal();
-  if (id === 'secretaryHub')   loadAuthorizationQueue();
+  if (!options.skipLoad) {
+    if (id === 'secretaryHub')   syncGovernanceDOM();
+    if (id === 'members')        loadVerificationDashboard();
+    if (id === 'automation')     { loadAutomationAdmins(); loadAutomationMeetings(); }
+    if (id === 'controlSector')  loadDashboardTiles();
+    if (id === 'repayments')     renderRepaymentsLedger();
+    if (id === 'notifications')  loadNotificationsFromDB().then(renderNotifications);
+    if (id === 'loans')          renderLoansTableDashboard().then(populateLoanAssigneeDropdown);
+    if (id === 'corporatePortal') loadCorporatePortal();
+    if (id === 'secretaryHub')   { loadAuthorizationQueue(); loadMinuteRegistry(); }
+  }
+  if (window.matchMedia && window.matchMedia('(max-width: 900px)').matches) {
+    setSidebarNav(false);
+  }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
+function isUserEditingField() {
+  const el = document.activeElement;
+  if (!el) return false;
+  const tag = (el.tagName || '').toLowerCase();
+  return tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable;
+}
+
+function startHomeAutoRefresh() {
+  if (autoRefreshTimer) clearInterval(autoRefreshTimer);
+  autoRefreshTimer = setInterval(refreshActiveHomeSection, AUTO_REFRESH_INTERVAL_MS);
+}
+
+async function refreshActiveHomeSection() {
+  if (autoRefreshRunning || document.hidden || isUserEditingField()) return;
+  autoRefreshRunning = true;
+
+  try {
+    const refreshers = [loadDashboardTiles()];
+
+    if (activeHomeSection === 'members') {
+      refreshers.push(loadVerificationDashboard());
+    } else if (activeHomeSection === 'automation') {
+      refreshers.push(loadAutomationAdmins(), loadAutomationMeetings());
+    } else if (activeHomeSection === 'repayments') {
+      refreshers.push(renderRepaymentsLedger());
+    } else if (activeHomeSection === 'notifications') {
+      refreshers.push(loadNotificationsFromDB().then(renderNotifications));
+    } else if (activeHomeSection === 'loans') {
+      refreshers.push(renderLoansTableDashboard().then(populateLoanAssigneeDropdown));
+    } else if (activeHomeSection === 'secretaryHub') {
+      refreshers.push(loadAuthorizationQueue(), loadMinuteRegistry());
+    } else if (activeHomeSection === 'corporatePortal') {
+      refreshers.push(loadCorporatePortal());
+    }
+
+    await Promise.allSettled(refreshers);
+  } catch (err) {
+    console.warn('[autoRefresh]', err.message || err);
+  } finally {
+    autoRefreshRunning = false;
+  }
+}
+
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 //  SYSTEM LOGS  (DB-backed: system_logs table)
-// ═══════════════════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 async function logNotification(message) {
   const timestamp = new Date().toLocaleString();
   const id = Date.now().toString() + Math.random().toString(36).substr(2, 5);
@@ -228,7 +277,7 @@ function renderNotifications() {
         <input type="checkbox" style="width:auto; margin-top:4px; cursor:pointer;" ${checked} onchange="toggleNotificationCheck('${n.id}', this.checked)">
         <div>
           <div style="font-size:0.95rem;">${n.message}</div>
-          <span style="font-size:12px; opacity:0.5; display:block; margin-top:4px;">🕒 ${n.timestamp}</span>
+          <span style="font-size:12px; opacity:0.5; display:block; margin-top:4px;">Y*' ${n.timestamp}</span>
         </div>
       </div>
     `;
@@ -266,34 +315,19 @@ async function deleteCheckedNotifications() {
   }
 }
 
-function pushMemberNotification(message, type = 'system', memberId = 'all') {
+function pushMemberNotification(message) {
   try {
     const raw = localStorage.getItem('memberNotifications');
-    let arr = [];
-    if (raw) {
-      try {
-        arr = JSON.parse(raw);
-        if (!Array.isArray(arr)) arr = [];
-      } catch (e) {
-        arr = [];
-      }
-    }
-    arr.unshift({
-      id: 'SYS-' + Date.now(),
-      message,
-      type,
-      memberId,
-      timestamp: new Date().toLocaleTimeString()
-    });
+    const arr = raw ? JSON.parse(raw) : [];
+    arr.unshift({ id: 'SYS-' + Date.now(), message, timestamp: new Date().toLocaleTimeString() });
     localStorage.setItem('memberNotifications', JSON.stringify(arr));
-    // Trigger notification sync in other tabs without overwriting data
-    localStorage.setItem('memberNotificationsTrigger', Date.now().toString());
+    localStorage.setItem(SYSTEM_SYNC_KEYS.NOTIFICATIONS, Date.now().toString());
   } catch (e) { console.error(e); }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 //  MEMBERS (dashboard-pools endpoint)
-// ═══════════════════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 async function loadVerificationDashboard() {
   const pendingBody  = document.getElementById('pendingApprovalsTableBody');
   const approvedBody = document.getElementById('approvedMembersTableBody');
@@ -310,11 +344,10 @@ async function loadVerificationDashboard() {
     membersArray    = Array.isArray(data?.approved) ? data.approved : [];
     deniedMembers   = Array.isArray(data?.denied)   ? data.denied   : [];
 
-    // sort approved members in ascending ID order for proper sequence
+    // sort each pool by id descending so newest/approved entries show first
     const compareDesc = (a, b) => Number(b.id || 0) - Number(a.id || 0);
-    const compareAsc = (a, b) => Number(a.id || 0) - Number(b.id || 0);
     pendingMembers.sort(compareDesc);
-    membersArray.sort(compareAsc);
+    membersArray.sort(compareDesc);
     deniedMembers.sort(compareDesc);
 
     // Pending table
@@ -330,8 +363,8 @@ async function loadVerificationDashboard() {
               <td><span style="color:#ff9800; font-weight:600;">Pending</span></td>
               <td>
                 <div style="display:flex; gap:8px; justify-content:flex-end;">
-                  <button class="action-btn" style="padding:8px 12px; min-width:90px; background:#4caf50;" onclick="handleApprovalDecision('${m.id}','approve')">✅ Approve</button>
-                  <button class="btn-del" style="padding:8px 12px; min-width:90px; background:#f44336;" onclick="handleApprovalDecision('${m.id}','deny')">🚫 Deny</button>
+                  <button class="action-btn" style="padding:8px 12px; min-width:90px; background:#4caf50;" onclick="handleApprovalDecision('${m.id}','approve')">a... Approve</button>
+                  <button class="btn-del" style="padding:8px 12px; min-width:90px; background:#f44336;" onclick="handleApprovalDecision('${m.id}','deny')">Ys Deny</button>
                 </div>
               </td>
             </tr>`).join('');
@@ -351,19 +384,35 @@ async function loadVerificationDashboard() {
         }
     }
 
+    // Update nav pending badge & sidebar badge
+    const navPending = document.getElementById('navPendingBadge');
+    const sidebarPending = document.getElementById('sidebarPendingBadge');
+    const count = pendingMembers.length;
+    if (navPending) {
+      navPending.style.display = count > 0 ? 'inline-block' : 'none';
+      navPending.textContent = count > 0 ? `${count} Pending` : '0 Pending';
+    }
+    if (sidebarPending) {
+      sidebarPending.style.display = count > 0 ? 'inline-block' : 'none';
+      sidebarPending.textContent = count;
+    }
+
     if (typeof renderAnalyticsCharts === 'function') renderAnalyticsCharts();
 
     // Approved table
     if (approvedBody) {
       approvedBody.innerHTML = membersArray.length === 0
-        ? '<tr><td colspan="5" style="opacity:0.6; font-style:italic; padding:10px;">No approved members found.</td></tr>'
+        ? '<tr><td colspan="6" style="opacity:0.6; font-style:italic; padding:10px;">No approved members found.</td></tr>'
         : membersArray.map((m, idx) => `
             <tr>
-              <td><code>${idx + 1}</code></td>
+              <td><code>${membersArray.length - idx}</code><br><small style="opacity:0.55;">DB ID: ${m.id}</small></td>
               <td><strong>${m.full_name || m.name}</strong></td>
               <td>${m.email} | ${m.phone || 'No Phone'}</td>
               <td><span style="color:#81c784; font-weight:600;">Approved</span></td>
-              <td style="text-align:right;"><button class="btn-del small" onclick="showDeleteMemberPasswordModal('${m.id}', '${encodeURIComponent(m.full_name || m.name)}', '${encodeURIComponent(m.email)}')">🗑 Delete</button></td>
+              <td><code style="color:#ff9800; font-weight:bold;">${m.security_pin || 'N/A'}</code></td>
+              <td style="text-align:right;">
+                <button class="btn-del" style="padding:5px 12px; font-size:11px; background:#c62828; overflow:auto;" onclick="deleteApprovedMember('${m.id}', '${(m.full_name || m.name || '').replace(/'/g, "\\'")}')">Delete</button>
+              </td>
             </tr>`).join('');
     }
 
@@ -377,7 +426,7 @@ async function loadVerificationDashboard() {
     console.error('[loadVerificationDashboard]', err);
     const msg = err.message || 'Unknown error';
     if (pendingBody)  pendingBody.innerHTML  = `<tr><td colspan="6" style="color:#ff9800; padding:10px;">Failed to load pending queue: ${msg}</td></tr>`;
-    if (approvedBody) approvedBody.innerHTML = `<tr><td colspan="5" style="color:#ff9800; padding:10px;">Failed to load approved members: ${msg}</td></tr>`;
+    if (approvedBody) approvedBody.innerHTML = `<tr><td colspan="6" style="color:#ff9800; padding:10px;">Failed to load approved members: ${msg}</td></tr>`;
     if (deniedBody)   deniedBody.innerHTML   = `<tr><td colspan="4" style="color:#ff9800; padding:10px;">Failed to load denied members: ${msg}</td></tr>`;
   }
 }
@@ -396,258 +445,6 @@ function renderDeniedAccounts() {
           <td>${m.phone || 'No Phone'}</td>
           <td><span style="color:#f44336; font-weight:600; font-size:12px; background:rgba(244,67,54,0.1); padding:4px 8px; border-radius:4px;">Access Revoked</span></td>
         </tr>`).join('');
-}
-
-async function loadDeletedMembersFromDB() {
-  try {
-    const data = await apiCall('members/deleted', { method: 'GET' });
-    deletedMembersArray = Array.isArray(data) ? data : [];
-    return deletedMembersArray;
-  } catch (e) {
-    console.error('[loadDeletedMembersFromDB]', e);
-    return [];
-  }
-}
-
-function showDeleteMemberPasswordModal(memberId, encodedName, encodedEmail) {
-  const member = membersArray.find(m => String(m.id) === String(memberId));
-  const memberEmail = encodedEmail ? decodeURIComponent(encodedEmail) : (member ? member.email : '');
-  if (!member) return alert('Member not found.');
-
-  const existing = document.getElementById('memberDeletePasswordOverlay');
-  if (existing) existing.remove();
-
-  const overlay = document.createElement('div');
-  overlay.id = 'memberDeletePasswordOverlay';
-  overlay.dataset.memberEmail = memberEmail || '';
-  overlay.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.72); z-index:10110; display:flex; align-items:center; justify-content:center; padding:24px;';
-
-  const modal = document.createElement('div');
-  modal.style.cssText = 'width:min(100%,520px); background:#111827; border:1px solid rgba(96,165,250,0.35); border-radius:16px; padding:24px; color:#e2e8f0; box-shadow:0 0 40px rgba(0,0,0,0.4);';
-  modal.innerHTML = `
-    <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px;">
-      <div>
-        <h3 style="margin:0 0 6px; font-size:1.15rem;">Delete Approved Member</h3>
-        <p style="margin:0; color:#94a3b8; font-size:0.95rem;">Enter admin password to move this member to deleted members storage.</p>
-        <p style="margin:6px 0 0; font-size:0.9rem; color:#cbd5e1;">${member.full_name || member.name} • ${member.email}</p>
-      </div>
-      <button id="deleteMemberCancel" type="button" style="padding:8px 12px; border:none; border-radius:8px; background:#334155; color:#e2e8f0; cursor:pointer;">Cancel</button>
-    </div>
-    <div style="position:relative; margin-bottom:18px;">
-      <input id="deleteMemberPasswordInput" type="password" placeholder="Admin password" style="width:100%; padding:12px 44px 12px 12px; border:1px solid rgba(148,163,184,0.35); border-radius:12px; background:#0f172a; color:#e2e8f0;" />
-      <button id="toggleDeleteMemberPassword" type="button" style="position:absolute; top:50%; right:10px; transform:translateY(-50%); padding:6px 10px; border:none; border-radius:10px; background:rgba(148,163,184,0.12); color:#e2e8f0; cursor:pointer;">Show</button>
-    </div>
-    <div style="display:flex; gap:10px; justify-content:flex-end;">
-      <button id="confirmDeleteMember" type="button" style="padding:10px 14px; border:none; border-radius:12px; background:#f44336; color:#fff; cursor:pointer;">Delete</button>
-    </div>
-  `;
-
-  overlay.appendChild(modal);
-  document.body.appendChild(overlay);
-
-  const passwordInput = document.getElementById('deleteMemberPasswordInput');
-  const toggleBtn = document.getElementById('toggleDeleteMemberPassword');
-  const cancelBtn = document.getElementById('deleteMemberCancel');
-  const confirmBtn = document.getElementById('confirmDeleteMember');
-
-  toggleBtn.addEventListener('click', () => {
-    if (passwordInput.type === 'password') {
-      passwordInput.type = 'text';
-      toggleBtn.textContent = 'Hide';
-    } else {
-      passwordInput.type = 'password';
-      toggleBtn.textContent = 'Show';
-    }
-    passwordInput.focus();
-  });
-
-  cancelBtn.addEventListener('click', () => overlay.remove());
-  confirmBtn.addEventListener('click', () => deleteMemberRecord(memberId, memberEmail));
-  passwordInput.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      deleteMemberRecord(memberId, memberEmail);
-    }
-  });
-}
-
-async function deleteMemberRecord(memberId, memberEmail) {
-  const passwordInput = document.getElementById('deleteMemberPasswordInput');
-  if (!passwordInput) return alert('Password input missing.');
-
-  const password = passwordInput.value?.trim();
-  if (!password) return alert('Admin password is required to delete the member.');
-
-  try {
-    await apiCall('members/delete', {
-      method: 'POST',
-      body: JSON.stringify({ id: memberId, email: memberEmail, password })
-    });
-
-    document.getElementById('memberDeletePasswordOverlay')?.remove();
-    alert('Member moved to deleted-members storage.');
-    await loadVerificationDashboard();
-  } catch (e) {
-    alert(e.message || 'Unable to delete member.');
-  }
-}
-
-function showDeletedMembersModal() {
-  const existing = document.getElementById('deletedMembersOverlay');
-  if (existing) existing.remove();
-
-  const overlay = document.createElement('div');
-  overlay.id = 'deletedMembersOverlay';
-  overlay.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.72); z-index:10100; display:flex; align-items:center; justify-content:center; padding:24px;';
-
-  const modal = document.createElement('div');
-  modal.style.cssText = 'width:min(100%,1020px); max-height:90vh; overflow:auto; background:#0f172a; border:1px solid rgba(56,189,248,0.35); border-radius:16px; padding:24px; color:#e2e8f0; box-shadow:0 0 45px rgba(0,0,0,0.45);';
-
-  const title = document.createElement('div');
-  title.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:18px;';
-  title.innerHTML = `<div><h3 style="margin:0 0 6px; font-size:1.2rem;">Deleted Members</h3><small style="color:#94a3b8;">Restore deleted members using admin password verification.</small></div>`;
-
-  const closeBtn = document.createElement('button');
-  closeBtn.type = 'button';
-  closeBtn.innerText = 'Close';
-  closeBtn.style.cssText = 'padding:8px 12px; border:none; border-radius:8px; background:#2563eb; color:#fff; cursor:pointer;';
-  closeBtn.onclick = () => overlay.remove();
-  title.appendChild(closeBtn);
-
-  const infoBar = document.createElement('div');
-  infoBar.style.cssText = 'margin-bottom:16px; font-size:0.95rem; color:#bae6fd;';
-  infoBar.innerText = 'Loading deleted members...';
-
-  modal.appendChild(title);
-  modal.appendChild(infoBar);
-  overlay.appendChild(modal);
-  document.body.appendChild(overlay);
-
-  loadDeletedMembersFromDB().then(deletedMembers => {
-    infoBar.innerText = `Deleted Members: ${deletedMembers.length}`;
-
-    const content = document.createElement('div');
-    if (!deletedMembers.length) {
-      content.innerHTML = '<p style="color:#cbd5e1; opacity:0.9;">No deleted members found in the deleted_members table.</p>';
-      modal.appendChild(content);
-      return;
-    }
-
-    const table = document.createElement('table');
-    table.style.cssText = 'width:100%; border-collapse:collapse; margin-top:12px; font-size:0.95rem;';
-    table.innerHTML = `
-      <thead>
-        <tr style="background:rgba(56,189,248,0.08); color:#fff; text-align:left;">
-          <th style="padding:10px 12px; border-bottom:1px solid rgba(148,163,184,0.2);">#</th>
-          <th style="padding:10px 12px; border-bottom:1px solid rgba(148,163,184,0.2);">Name</th>
-          <th style="padding:10px 12px; border-bottom:1px solid rgba(148,163,184,0.2);">Email</th>
-          <th style="padding:10px 12px; border-bottom:1px solid rgba(148,163,184,0.2);">Phone</th>
-          <th style="padding:10px 12px; border-bottom:1px solid rgba(148,163,184,0.2);">Deleted At</th>
-          <th style="padding:10px 12px; border-bottom:1px solid rgba(148,163,184,0.2);">Action</th>
-        </tr>
-      </thead>
-      <tbody>${deletedMembers.map((record, idx) => `
-        <tr style="border-bottom:1px solid rgba(148,163,184,0.12);">
-          <td style="padding:10px 12px;">${idx + 1}</td>
-          <td style="padding:10px 12px;">${record.full_name || 'Unknown'}</td>
-          <td style="padding:10px 12px;">${record.email}</td>
-          <td style="padding:10px 12px;">${record.phone || 'N/A'}</td>
-          <td style="padding:10px 12px;">${new Date(record.deleted_at || Date.now()).toLocaleString()}</td>
-          <td style="padding:10px 12px;"><button style="padding:8px 10px; border:none; border-radius:8px; background:#16a34a; color:#fff; cursor:pointer;" onclick="showRestoreMemberPasswordModal(${record.id})">Restore</button></td>
-        </tr>`).join('')}</tbody>
-    `;
-    content.appendChild(table);
-    modal.appendChild(content);
-  }).catch(err => {
-    infoBar.innerText = 'Unable to load deleted members.';
-    const errorDiv = document.createElement('div');
-    errorDiv.style.cssText = 'color:#f87171; margin-top:12px;';
-    errorDiv.innerText = err.message || 'Error fetching deleted members.';
-    modal.appendChild(errorDiv);
-  });
-}
-
-function showRestoreMemberPasswordModal(recordId) {
-  const record = deletedMembersArray.find(r => Number(r.id) === Number(recordId));
-  if (!record) return alert('Deleted member record not found.');
-
-  const existing = document.getElementById('memberRestorePasswordOverlay');
-  if (existing) existing.remove();
-
-  const overlay = document.createElement('div');
-  overlay.id = 'memberRestorePasswordOverlay';
-  overlay.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.72); z-index:10120; display:flex; align-items:center; justify-content:center; padding:24px;';
-
-  const modal = document.createElement('div');
-  modal.style.cssText = 'width:min(100%,520px); background:#111827; border:1px solid rgba(96,165,250,0.35); border-radius:16px; padding:24px; color:#e2e8f0; box-shadow:0 0 40px rgba(0,0,0,0.4);';
-  modal.innerHTML = `
-    <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px;">
-      <div>
-        <h3 style="margin:0 0 6px; font-size:1.15rem;">Restore Deleted Member</h3>
-        <p style="margin:0; color:#94a3b8; font-size:0.95rem;">Enter admin password to restore this member and keep full deleted data.</p>
-        <p style="margin:6px 0 0; font-size:0.9rem; color:#cbd5e1;">${record.full_name || 'Unknown'} • ${record.email}</p>
-      </div>
-      <button id="restoreMemberCancel" type="button" style="padding:8px 12px; border:none; border-radius:8px; background:#334155; color:#e2e8f0; cursor:pointer;">Cancel</button>
-    </div>
-    <div style="position:relative; margin-bottom:18px;">
-      <input id="restoreMemberPasswordInput" type="password" placeholder="Admin password" style="width:100%; padding:12px 44px 12px 12px; border:1px solid rgba(148,163,184,0.35); border-radius:12px; background:#0f172a; color:#e2e8f0;" />
-      <button id="toggleRestoreMemberPassword" type="button" style="position:absolute; top:50%; right:10px; transform:translateY(-50%); padding:6px 10px; border:none; border-radius:10px; background:rgba(148,163,184,0.12); color:#e2e8f0; cursor:pointer;">Show</button>
-    </div>
-    <div style="display:flex; gap:10px; justify-content:flex-end;">
-      <button id="confirmRestoreMember" type="button" style="padding:10px 14px; border:none; border-radius:12px; background:#16a34a; color:#fff; cursor:pointer;">Restore</button>
-    </div>
-  `;
-
-  overlay.appendChild(modal);
-  document.body.appendChild(overlay);
-
-  const passwordInput = document.getElementById('restoreMemberPasswordInput');
-  const toggleBtn = document.getElementById('toggleRestoreMemberPassword');
-  const cancelBtn = document.getElementById('restoreMemberCancel');
-  const confirmBtn = document.getElementById('confirmRestoreMember');
-
-  toggleBtn.addEventListener('click', () => {
-    if (passwordInput.type === 'password') {
-      passwordInput.type = 'text';
-      toggleBtn.textContent = 'Hide';
-    } else {
-      passwordInput.type = 'password';
-      toggleBtn.textContent = 'Show';
-    }
-    passwordInput.focus();
-  });
-
-  cancelBtn.addEventListener('click', () => overlay.remove());
-  confirmBtn.addEventListener('click', () => restoreDeletedMember(recordId));
-  passwordInput.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      restoreDeletedMember(recordId);
-    }
-  });
-}
-
-async function restoreDeletedMember(recordId) {
-  const passwordInput = document.getElementById('restoreMemberPasswordInput');
-  if (!passwordInput) return alert('Password input missing.');
-
-  const password = passwordInput.value?.trim();
-  if (!password) return alert('Admin password is required to restore the member.');
-
-  try {
-    await apiCall('members/restore', {
-      method: 'POST',
-      body: JSON.stringify({ id: recordId, password })
-    });
-
-    document.getElementById('memberRestorePasswordOverlay')?.remove();
-    alert('Member has been restored successfully.');
-    await loadVerificationDashboard();
-    await loadDeletedMembersFromDB();
-    showDeletedMembersModal();
-  } catch (e) {
-    alert(e.message || 'Unable to restore member.');
-  }
 }
 
 function copyTextToClipboard(text) {
@@ -726,8 +523,8 @@ async function handleApprovalDecision(memberId, action) {
       method: 'POST',
       body: JSON.stringify({ id: memberId, action })
     });
-    logNotification(`Verification decision: ${action === 'approve' ? '✅ Approved' : '🚫 Denied'} (Member ID: ${memberId})`);
-    pushMemberNotification(`Verification update: your account has been ${action === 'approve' ? 'approved' : 'denied'} by the administrator.`, 'approval', memberId);
+    logNotification(`Verification decision: ${action === 'approve' ? 'a... Approved' : 'Ys Denied'} (Member ID: ${memberId})`);
+    pushMemberNotification(`Verification update: ${action === 'approve' ? 'approved' : 'denied'} for registration ID: ${memberId}.`);
     await loadVerificationDashboard();
   } catch (e) {
     alert(e.message || 'Unable to process approval decision.');
@@ -774,7 +571,7 @@ function renderAllLists() {
   }
   list.innerHTML = membersArray.map(m => `
     <li style="padding:10px 14px; border-bottom:1px solid rgba(255,255,255,0.05); display:flex; justify-content:space-between; align-items:center; background:rgba(255,255,255,0.01); margin-bottom:4px; border-radius:6px;">
-      <div><strong style="color:#00e0ff;">${m.full_name || m.name}</strong> (${m.email}) — <small style="color:#81c784;">Phone: ${m.phone || 'N/A'}</small></div>
+      <div><strong style="color:#00e0ff;">${m.full_name || m.name}</strong> (${m.email}) a" <small style="color:#81c784;">Phone: ${m.phone || 'N/A'}</small></div>
       <code>ID: ${m.id}</code>
     </li>`).join('');
 }
@@ -785,16 +582,40 @@ function populateLoanAssigneeDropdown() {
   sel.innerHTML = membersArray.length === 0
     ? '<option value="">-- No Approved Members Available --</option>'
     : '<option value="">-- Choose an Approved Member --</option>' +
-      membersArray.map((m, idx) => `<option value="${m.id}|${m.full_name || m.name}">${idx + 1}. ${m.full_name || m.name} (${m.email || 'no-email'})</option>`).join('');
+      membersArray.map(m => `<option value="${m.id}|${m.full_name || m.name}">${m.full_name || m.name} (ID: ${m.id})</option>`).join('');
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 //  LOANS DASHBOARD  (DB-backed: loans table)
-// ═══════════════════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
+function handleLoanAssigneeChange() {
+  const selector = document.getElementById('loanAssigneeSelector');
+  const pinInput = document.getElementById('loanAssignPin');
+  if (!selector || !pinInput) return;
+
+  const val = selector.value;
+  if (!val) {
+    pinInput.value = '';
+    return;
+  }
+
+  const memberId = val.split('|')[0];
+  const member = membersArray.find(m => String(m.id) === String(memberId));
+  if (member) {
+    pinInput.value = member.security_pin || 'N/A';
+  } else {
+    pinInput.value = 'N/A';
+  }
+}
+
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
+//  LOANS DASHBOARD  (DB-backed: loans table)
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 async function executeDirectLoanAssignment() {
   const assigneeVal = document.getElementById('loanAssigneeSelector').value;
   const amtInput    = document.getElementById('loanAssignAmount');
   const amount      = parseFloat(amtInput.value);
+  const pin         = document.getElementById('loanAssignPin').value;
 
   if (!assigneeVal || isNaN(amount) || amount <= 0) return alert('Please map structural parameters accurately before provision allocation run.');
   if (amount > trackingMetrics.capitalFloundLimitSetting) return alert(`Operational Reject: Loan value exceeds locked capital limit (Max: KES ${trackingMetrics.capitalFloundLimitSetting}).`);
@@ -803,11 +624,13 @@ async function executeDirectLoanAssignment() {
   try {
     await apiCall('loans/create', {
       method: 'POST',
-      body: JSON.stringify({ member_id: memberId, borrower_name: memberName, amount })
+      body: JSON.stringify({ member_id: memberId, borrower_name: memberName, amount, pin: pin, admin_override: true })
     });
-    logNotification(`Treasurer Action: Assigned direct loan to <strong>${memberName}</strong> — KES ${amount.toLocaleString()}`);
-    pushMemberNotification(`New outstanding balance allocated to your registry: KES ${amount.toLocaleString()}`, 'loan', memberId);
+    logNotification(`Treasurer Action: Assigned direct loan to <strong>${memberName}</strong> a" KES ${amount.toLocaleString()}`);
+    pushMemberNotification(`New outstanding balance allocated to your registry: KES ${amount}`);
     amtInput.value = '';
+    document.getElementById('loanAssignPin').value = '';
+    document.getElementById('loanAssigneeSelector').value = '';
     await renderLoansTableDashboard();
     await loadDashboardTiles();
   } catch (e) {
@@ -821,7 +644,7 @@ async function renderLoansTableDashboard() {
 
   try {
     const loans = await apiCall('loans/all', { method: 'GET' });
-    window.allLoans = loans;
+    allLoansList = Array.isArray(loans) ? loans : [];
 
     if (!loans || loans.length === 0) {
       tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; opacity:0.6; padding:15px;">No loan applications compiled.</td></tr>';
@@ -849,7 +672,7 @@ async function renderLoansTableDashboard() {
         </td>
         <td class="action-button-cell">
           <div class="button-group">
-            <button class="btn-del small" onclick="dropLoanFile('${loan.id}')">🗑 Drop</button>
+            <button class="btn-del small" onclick="dropLoanFile('${loan.id}')">Drop</button>
           </div>
         </td>
       </tr>`).join('');
@@ -863,15 +686,77 @@ function toggleLoanSelection(loanId, isChecked) {
   else           { selectedLoanIds = selectedLoanIds.filter(id => id !== loanId); }
 }
 
+async function verifyAdminPassword(password) {
+  const res = await fetch('/api/settings/verify-admin-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password })
+  });
+  const data = await res.json();
+  if (!res.ok || data.status !== 'success') {
+    throw new Error(data.message || 'Incorrect admin password.');
+  }
+  return true;
+}
+
+function showAdminPasswordModal(title, onConfirm) {
+  const existing = document.getElementById('adminPassModal');
+  if (existing) existing.remove();
+
+  const overlay = document.createElement('div');
+  overlay.id = 'adminPassModal';
+  overlay.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.85);z-index:200000;display:flex;justify-content:center;align-items:center;padding:20px;';
+
+  overlay.innerHTML = `
+    <div style="background:#1a1a2e;border:1px solid rgba(0,224,255,0.35);border-radius:10px;width:100%;max-width:360px;padding:24px;box-shadow:0 20px 60px rgba(0,0,0,0.65);">
+      <h3 style="margin:0 0 8px 0;color:#fff;font-size:18px;">${title}</h3>
+      <p style="color:#aaa;font-size:12px;margin:0 0 16px 0;">Enter admin password to continue.</p>
+      <div style="position:relative;margin-bottom:10px;">
+        <input id="adminPassInput" type="password" placeholder="Admin password" style="width:100%;box-sizing:border-box;padding:11px 40px 11px 12px;background:rgba(0,0,0,0.5);border:1px solid rgba(255,255,255,0.18);border-radius:6px;color:#fff;">
+        <i id="adminPassEye" class="fas fa-eye" style="position:absolute;right:12px;top:12px;color:#aaa;cursor:pointer;"></i>
+      </div>
+      <div id="adminPassError" style="display:none;color:#ff8a80;font-size:12px;margin-bottom:12px;"></div>
+      <div style="display:flex;gap:10px;">
+        <button id="adminPassCancel" style="flex:1;padding:10px;background:#555;color:#fff;border:none;border-radius:6px;cursor:pointer;overflow:auto;">Cancel</button>
+        <button id="adminPassConfirm" style="flex:1;padding:10px;background:#f44336;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:13px;font-weight:bold;overflow:auto;">Confirm</button>
+      </div>
+    </div>`;
+
+  document.body.appendChild(overlay);
+  const input = overlay.querySelector('#adminPassInput');
+  const errorDiv = overlay.querySelector('#adminPassError');
+  const confirmBtn = overlay.querySelector('#adminPassConfirm');
+  overlay.querySelector('#adminPassCancel').onclick = () => overlay.remove();
+  overlay.querySelector('#adminPassEye').onclick = function() {
+    input.type = input.type === 'password' ? 'text' : 'password';
+    this.className = input.type === 'password' ? 'fas fa-eye' : 'fas fa-eye-slash';
+  };
+  confirmBtn.onclick = async () => {
+    const pass = input.value;
+    if (!pass) {
+      errorDiv.textContent = 'Please enter the admin password.';
+      errorDiv.style.display = 'block';
+      return;
+    }
+    confirmBtn.textContent = 'Checking...';
+    confirmBtn.disabled = true;
+    errorDiv.style.display = 'none';
+    try {
+      await onConfirm(pass, overlay, errorDiv);
+    } catch (err) {
+      errorDiv.textContent = err.message || 'Action failed.';
+      errorDiv.style.display = 'block';
+      confirmBtn.textContent = 'Confirm';
+      confirmBtn.disabled = false;
+    }
+  };
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') confirmBtn.click(); });
+  input.focus();
+}
+
 function executeMainMenuAction(selectEl) {
   const action = selectEl.value;
   const checkboxes = document.querySelectorAll('#loansTableBody input[type="checkbox"]');
-  const allLoanIds = Array.from(checkboxes).map(cb => cb.value);
-
-  if (!action || action === 'none') {
-    selectEl.value = 'none';
-    return;
-  }
 
   if (action === 'selectAll') {
     selectedLoanIds = [];
@@ -880,224 +765,263 @@ function executeMainMenuAction(selectEl) {
     checkboxes.forEach(cb => cb.checked = false);
     selectedLoanIds = [];
   } else if (action === 'deleteAll') {
-    if (!allLoanIds.length) {
-      alert('No loan rows available to delete.');
-    } else if (confirm('Purge ALL loan records from database?')) {
-      const loansToDelete = (window.allLoans || []).filter(l => allLoanIds.includes(String(l.id)));
-      const deletedRecords = loansToDelete.map(l => ({
-        id: l.id,
-        borrower_name: l.borrower_name,
-        borrower_id: l.borrower_id,
-        amount: l.amount,
-        status: l.status,
-        deleted_at: new Date().toISOString(),
-        deleted_by: 'admin'
-      }));
-      saveDeletedLoanRecords([...deletedLoanRecords, ...deletedRecords]);
-      apiCall('loans/drop-many', { method: 'DELETE', body: JSON.stringify({ ids: allLoanIds }) })
-        .catch(() => {})
-        .finally(() => { renderLoansTableDashboard(); loadDashboardTiles(); });
-    }
-  } else if (action === 'viewDeleted') {
-    showDeletedTrackerModal();
-  } else if (action === 'viewUpdated') {
-    alert('Updated Records Stack Audit Size: ' + (trackingMetrics.updatedProfilesHistory || []).length);
-  }
-
-  setTimeout(() => { selectEl.value = 'none'; }, 0);
-}
-
-function showDeletedTrackerModal() {
-  const existing = document.getElementById('deletedTrackerOverlay');
-  if (existing) existing.remove();
-
-  const overlay = document.createElement('div');
-  overlay.id = 'deletedTrackerOverlay';
-  overlay.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.7); z-index:10050; display:flex; align-items:center; justify-content:center; padding:24px;';
-
-  const modal = document.createElement('div');
-  modal.style.cssText = 'width:min(100%,1000px); max-height:90vh; overflow:auto; background:#0f172a; border:1px solid rgba(56,189,248,0.35); border-radius:16px; padding:24px; color:#e2e8f0; box-shadow:0 0 45px rgba(0,0,0,0.45);';
-
-  const title = document.createElement('div');
-  title.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:18px;';
-  title.innerHTML = `<div><h3 style="margin:0 0 6px; font-size:1.2rem;">Deleted Record Tracker</h3><small style="color:#94a3b8;">Persisted deleted loan records from the admin dashboard.</small></div>`;
-
-  const closeBtn = document.createElement('button');
-  closeBtn.type = 'button';
-  closeBtn.innerText = 'Close';
-  closeBtn.style.cssText = 'padding:8px 12px; border:none; border-radius:8px; background:#2563eb; color:#fff; cursor:pointer;';
-  closeBtn.onclick = () => overlay.remove();
-  title.appendChild(closeBtn);
-
-  const countBadge = document.createElement('div');
-  countBadge.style.cssText = 'margin-bottom:16px; font-size:0.95rem; color:#bae6fd;';
-  countBadge.innerText = `Deleted Records: ${deletedLoanRecords.length}`;
-
-  const content = document.createElement('div');
-  if (!deletedLoanRecords.length) {
-    content.innerHTML = '<p style="color:#cbd5e1; opacity:0.9;">No deleted records are currently tracked. Deleted history is preserved locally even if the database record is removed.</p>';
-  } else {
-    const table = document.createElement('table');
-    table.style.cssText = 'width:100%; border-collapse:collapse; margin-top:12px; font-size:0.95rem;';
-    table.innerHTML = `
-      <thead>
-        <tr style="background:rgba(56,189,248,0.08); color:#fff; text-align:left;">
-          <th style="padding:10px 12px; border-bottom:1px solid rgba(148,163,184,0.2);">#</th>
-          <th style="padding:10px 12px; border-bottom:1px solid rgba(148,163,184,0.2);">Member</th>
-          <th style="padding:10px 12px; border-bottom:1px solid rgba(148,163,184,0.2);">Loan ID</th>
-          <th style="padding:10px 12px; border-bottom:1px solid rgba(148,163,184,0.2);">Amount</th>
-          <th style="padding:10px 12px; border-bottom:1px solid rgba(148,163,184,0.2);">Status</th>
-          <th style="padding:10px 12px; border-bottom:1px solid rgba(148,163,184,0.2);">Deleted At</th>
-          <th style="padding:10px 12px; border-bottom:1px solid rgba(148,163,184,0.2);">Action</th>
-        </tr>
-      </thead>
-      <tbody>${deletedLoanRecords.map((record, idx) => `
-        <tr style="border-bottom:1px solid rgba(148,163,184,0.12);">
-          <td style="padding:10px 12px;">${idx + 1}</td>
-          <td style="padding:10px 12px;">${record.borrower_name || 'Unknown'}</td>
-          <td style="padding:10px 12px;">${record.id}</td>
-          <td style="padding:10px 12px;">KES ${parseFloat(record.amount || 0).toLocaleString()}</td>
-          <td style="padding:10px 12px;">${record.status || 'Deleted'}</td>
-          <td style="padding:10px 12px;">${new Date(record.deleted_at || Date.now()).toLocaleString()}</td>
-          <td style="padding:10px 12px;"><button style="padding:8px 10px; border:none; border-radius:8px; background:#16a34a; color:#fff; cursor:pointer;" onclick="showRestorePasswordModal(${idx})">Restore</button></td>
-        </tr>`).join('')}</tbody>
-    `;
-    content.appendChild(table);
-  }
-
-  modal.appendChild(title);
-  modal.appendChild(countBadge);
-  modal.appendChild(content);
-  overlay.appendChild(modal);
-  document.body.appendChild(overlay);
-}
-
-let restoreRecordPendingIndex = null;
-
-function showRestorePasswordModal(index) {
-  const record = deletedLoanRecords[index];
-  if (!record) return alert('Unable to locate the deleted record.');
-  restoreRecordPendingIndex = index;
-
-  const existing = document.getElementById('restorePasswordOverlay');
-  if (existing) existing.remove();
-
-  const overlay = document.createElement('div');
-  overlay.id = 'restorePasswordOverlay';
-  overlay.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.7); z-index:10100; display:flex; align-items:center; justify-content:center; padding:24px;';
-
-  const modal = document.createElement('div');
-  modal.style.cssText = 'width:min(100%,460px); background:#111827; border:1px solid rgba(96,165,250,0.35); border-radius:16px; padding:24px; color:#e2e8f0; box-shadow:0 0 40px rgba(0,0,0,0.4);';
-
-  modal.innerHTML = `
-    <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px;">
-      <div>
-        <h3 style="margin:0 0 6px; font-size:1.15rem;">Verify Admin Password</h3>
-        <p style="margin:0; color:#94a3b8; font-size:0.95rem;">Enter admin password to restore the deleted loan record.</p>
-      </div>
-      <button id="restorePasswordCancel" style="padding:8px 12px; border:none; border-radius:8px; background:#334155; color:#e2e8f0; cursor:pointer;">Cancel</button>
-    </div>
-    <div style="position:relative; margin-bottom:18px;">
-      <input id="restorePasswordInput" type="password" placeholder="Admin password" style="width:100%; padding:12px 44px 12px 12px; border:1px solid rgba(148,163,184,0.35); border-radius:12px; background:#0f172a; color:#e2e8f0;" />
-      <button id="toggleRestorePassword" type="button" style="position:absolute; top:50%; right:10px; transform:translateY(-50%); padding:6px 10px; border:none; border-radius:10px; background:rgba(148,163,184,0.12); color:#e2e8f0; cursor:pointer;">Show</button>
-    </div>
-    <div style="display:flex; gap:10px; justify-content:flex-end;">
-      <button id="restorePasswordConfirm" style="padding:10px 14px; border:none; border-radius:12px; background:#16a34a; color:#fff; cursor:pointer;">Restore</button>
-    </div>
-  `;
-
-  overlay.appendChild(modal);
-  document.body.appendChild(overlay);
-
-  const passwordInput = document.getElementById('restorePasswordInput');
-  const toggleBtn = document.getElementById('toggleRestorePassword');
-  const cancelBtn = document.getElementById('restorePasswordCancel');
-  const confirmBtn = document.getElementById('restorePasswordConfirm');
-
-  toggleBtn.addEventListener('click', () => {
-    if (passwordInput.type === 'password') {
-      passwordInput.type = 'text';
-      toggleBtn.textContent = 'Hide';
-    } else {
-      passwordInput.type = 'password';
-      toggleBtn.textContent = 'Show';
-    }
-    passwordInput.focus();
-  });
-
-  cancelBtn.addEventListener('click', () => overlay.remove());
-  confirmBtn.addEventListener('click', restoreDeletedLoanRecord);
-
-  passwordInput.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      restoreDeletedLoanRecord();
-    }
-  });
-}
-
-async function restoreDeletedLoanRecord() {
-  const index = restoreRecordPendingIndex;
-  const record = deletedLoanRecords[index];
-  if (!record) return alert('Unable to locate the deleted record.');
-
-  const passwordInput = document.getElementById('restorePasswordInput');
-  if (!passwordInput) return alert('Verification input not found.');
-
-  const password = passwordInput.value?.trim();
-  if (!password) return alert('Admin password is required to restore the record.');
-
-  try {
-    await apiCall('loans/restore', {
-      method: 'POST',
-      body: JSON.stringify({ record, password })
+    showAdminPasswordModal('Delete all loan records', async (pass, modal) => {
+      await verifyAdminPassword(pass);
+      trackingMetrics.deletedProfilesLog.push(...allLoansList.map(l => ({ ...l, dateDeleted: new Date().toLocaleString() })));
+      await apiCall('loans/drop-many', { method: 'DELETE', body: JSON.stringify({ ids: [] }) });
+      modal.remove();
+      selectedLoanIds = [];
+      await renderLoansTableDashboard();
+      await loadDashboardTiles();
+      alert('All loan records deleted successfully.');
     });
+  } else if (action === 'viewDeleted') {
+    showDeletedRecordsPopup();
+  } else if (action === 'viewUpdated') {
+    showUpdatedRecordsPopup();
+  }
+  selectEl.value = '';
+}
 
-    const remaining = deletedLoanRecords.filter((_, idx) => idx !== index);
-    saveDeletedLoanRecords(remaining);
-    alert('Record restored successfully.');
-    document.getElementById('restorePasswordOverlay')?.remove();
-    await renderLoansTableDashboard();
-    await loadDashboardTiles();
-    showDeletedTrackerModal();
+function showDeletedRecordsPopup() {
+  const modal = document.getElementById('deletedRecordsModal');
+  const tbody = document.getElementById('deletedRecordsTableBody');
+  if (!modal || !tbody) return;
+  const header = modal.querySelector('h3')?.parentElement;
+  if (header && !document.getElementById('deletedMemberRecoveryShortcut')) {
+    const btn = document.createElement('button');
+    btn.id = 'deletedMemberRecoveryShortcut';
+    btn.type = 'button';
+    btn.textContent = 'Open Member Recovery';
+    btn.style.cssText = 'margin-left:auto;margin-right:10px;background:#4caf50;color:#fff;border:none;border-radius:6px;padding:8px 12px;font-size:12px;font-weight:bold;cursor:pointer;overflow:auto;white-space:nowrap;box-shadow:0 8px 18px rgba(76,175,80,0.22);';
+    btn.onclick = () => {
+      modal.style.display = 'none';
+      openDeletedMembersModal();
+    };
+    header.insertBefore(btn, header.lastElementChild);
+  }
+
+  if (trackingMetrics.deletedProfilesLog.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; padding: 20px; opacity: 0.6; font-style: italic;">No deleted transaction records compiled.</td></tr>';
+  } else {
+    tbody.innerHTML = trackingMetrics.deletedProfilesLog.map((l, idx) => `
+      <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
+        <td style="padding: 10px 6px;">${idx + 1}</td>
+        <td style="padding: 10px 6px;"><code>${l.id || 'N/A'}</code></td>
+        <td style="padding: 10px 6px;"><strong>${l.borrower_name || 'N/A'}</strong></td>
+        <td style="padding: 10px 6px; color: #81c784;">KES ${(l.amount || 0).toLocaleString()}</td>
+        <td style="padding: 10px 6px;"><span style="color: #e57373; font-weight: bold;">Deleted</span><br><small style="font-size: 10px; opacity: 0.5;">${l.dateDeleted || ''}</small></td>
+      </tr>
+    `).join('');
+  }
+  modal.style.display = 'flex';
+}
+
+function showUpdatedRecordsPopup() {
+  const old = document.getElementById('updatedRecordsModal');
+  if (old) old.remove();
+
+  const rows = trackingMetrics.updatedProfilesHistory || [];
+  const overlay = document.createElement('div');
+  overlay.id = 'updatedRecordsModal';
+  overlay.style.cssText = 'position:fixed;inset:0;z-index:180000;background:rgba(10,18,40,0.88);display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto;';
+  overlay.innerHTML = `
+    <div style="width:min(760px,95vw);max-height:85vh;overflow:auto;background:#111b2f;border:1px solid rgba(0,224,255,0.3);border-radius:12px;padding:24px;box-shadow:0 18px 48px rgba(0,0,0,0.55);">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;border-bottom:1px solid rgba(255,255,255,0.1);padding-bottom:12px;">
+        <h3 style="margin:0;color:#00e0ff;">Updated Records Tracker</h3>
+        <button type="button" onclick="document.getElementById('updatedRecordsModal').remove()" style="background:none;border:none;color:#aaa;font-size:22px;cursor:pointer;overflow:auto;">x</button>
+      </div>
+      ${
+        rows.length === 0
+          ? '<div style="padding:24px;text-align:center;color:#aaa;font-style:italic;">No updated records have been logged in this session.</div>'
+          : `<table style="width:100%;border-collapse:collapse;color:#ddd;font-size:13px;">
+              <thead>
+                <tr style="color:#00e0ff;border-bottom:1px solid rgba(0,224,255,0.25);">
+                  <th style="padding:10px;text-align:left;">#</th>
+                  <th style="padding:10px;text-align:left;">Member ID</th>
+                  <th style="padding:10px;text-align:left;">Field</th>
+                  <th style="padding:10px;text-align:left;">Value</th>
+                  <th style="padding:10px;text-align:left;">Logged</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows.map((r, idx) => `
+                  <tr style="border-bottom:1px solid rgba(255,255,255,0.06);">
+                    <td style="padding:10px;">${idx + 1}</td>
+                    <td style="padding:10px;"><code>${r.id || 'N/A'}</code></td>
+                    <td style="padding:10px;">${r.field || 'profile'}</td>
+                    <td style="padding:10px;color:#81c784;">${r.value ?? ''}</td>
+                    <td style="padding:10px;color:#aaa;">${r.loggedAt || r.dateUpdated || new Date().toLocaleString()}</td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>`
+      }
+    </div>`;
+  overlay.onclick = e => { if (e.target === overlay) overlay.remove(); };
+  document.body.appendChild(overlay);
+}
+
+function generateMeetingMinutes() {
+  const date = document.getElementById('minutesMeetingDate')?.value || new Date().toISOString().split('T')[0];
+  const nextDate = document.getElementById('minutesNextMeetingDate')?.value || '';
+  const title = (document.getElementById('minutesMeetingTitle')?.value || '').trim() || 'Chama General Meeting';
+  const venue = (document.getElementById('minutesVenue')?.value || '').trim() || 'Unspecified Venue';
+  const chair = (document.getElementById('minutesChairperson')?.value || '').trim() || 'Chairperson';
+  const secretary = (document.getElementById('minutesSecretary')?.value || '').trim() || 'Secretary';
+  const attendees = (document.getElementById('minutesAttendees')?.value || '').trim() || 'No attendees listed.';
+  const agenda = (document.getElementById('minutesAgenda')?.value || '').trim() || 'No agenda items provided.';
+  const decisions = (document.getElementById('minutesDecisions')?.value || '').trim() || 'No decisions recorded.';
+  const actions = (document.getElementById('minutesActionItems')?.value || '').trim() || 'No action items recorded.';
+
+  generatedMinutesContent = 'CHAMA MEETING MINUTES\n\n' +
+    `Meeting Date: ${date}\n` +
+    `Next Meeting Date: ${nextDate}\n` +
+    `Meeting Title: ${title}\n` +
+    `Venue: ${venue}\n` +
+    `Chairperson: ${chair}\n` +
+    `Secretary: ${secretary}\n\n` +
+    `Attendees:\n${attendees}\n\n` +
+    `Agenda Items:\n${agenda}\n\n` +
+    `Discussions and Decisions:\n${decisions}\n\n` +
+    `Action Items:\n${actions}\n\n` +
+    `Generated on: ${new Date().toLocaleString()}`;
+
+  const preview = document.getElementById('minutesPreviewContainer');
+  const status = document.getElementById('minutesStatusBadge');
+  const downloadBtn = document.getElementById('minutesDownloadBtn');
+  const shareBtn = document.getElementById('minutesShareBtn');
+  if (preview) {
+    preview.style.display = 'block';
+    preview.textContent = generatedMinutesContent;
+  }
+  if (status) status.textContent = 'Minutes generated. Download or share below.';
+  if (downloadBtn) downloadBtn.style.display = 'inline-flex';
+  if (shareBtn) shareBtn.style.display = 'inline-flex';
+}
+
+function downloadMeetingMinutes() {
+  if (!generatedMinutesContent) generateMeetingMinutes();
+  if (!generatedMinutesContent) return;
+  const blob = new Blob([generatedMinutesContent], { type: 'text/plain;charset=utf-8;' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = `Meeting_Minutes_${Date.now()}.txt`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
+function shareMeetingMinutesEmail() {
+  if (!generatedMinutesContent) generateMeetingMinutes();
+  if (!generatedMinutesContent) return;
+  const subject = encodeURIComponent('Chama Meeting Minutes');
+  const body = encodeURIComponent(generatedMinutesContent);
+  window.location.href = `mailto:?subject=${subject}&body=${body}`;
+}
+
+async function openDeletedMembersModal() {
+  const old = document.getElementById('deletedMembersModal');
+  if (old) old.remove();
+
+  const overlay = document.createElement('div');
+  overlay.id = 'deletedMembersModal';
+  overlay.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.88);z-index:180000;display:flex;justify-content:center;align-items:flex-start;padding:40px 20px;overflow-y:auto;';
+  overlay.innerHTML = `
+    <div style="background:#1a1a2e;border:1px solid rgba(0,224,255,0.3);border-radius:12px;width:100%;max-width:860px;padding:28px;box-shadow:0 0 40px rgba(0,224,255,0.15);position:relative;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;border-bottom:1px solid rgba(255,255,255,0.1);padding-bottom:14px;gap:12px;flex-wrap:wrap;">
+        <div>
+          <div style="font-size:1.35rem;font-weight:bold;color:#fff;">Deleted Members Tracker</div>
+          <div style="font-size:12px;color:#aaa;margin-top:4px;">Restore deleted approved member accounts.</div>
+        </div>
+        <button onclick="document.getElementById('deletedMembersModal').remove()" style="background:rgba(255,255,255,0.1);border:none;color:#fff;width:36px;height:36px;border-radius:50%;cursor:pointer;font-size:16px;overflow:auto;flex:0 0 auto;">x</button>
+      </div>
+      <div id="deletedMembersContent" style="color:#aaa;text-align:center;padding:20px;font-style:italic;">Loading deleted records...</div>
+    </div>`;
+  overlay.onclick = e => { if (e.target === overlay) overlay.remove(); };
+  document.body.appendChild(overlay);
+
+  const content = overlay.querySelector('#deletedMembersContent');
+  try {
+    await loadVerificationDashboard();
+    const rows = await apiCall('members/deleted', { method: 'GET' });
+    const list = Array.isArray(rows) ? rows : (Array.isArray(rows && rows.data) ? rows.data : []);
+    if (!list.length) {
+      content.innerHTML = '<div style="color:#81c784;font-size:14px;padding:20px;">No deleted member records found.</div>';
+      return;
+    }
+    content.innerHTML = `
+      <div style="font-size:12px;color:#aaa;margin-bottom:14px;text-align:left;">${list.length} deleted record(s) found</div>
+      <table style="width:100%;border-collapse:collapse;text-align:left;color:#fff;font-size:13px;background:rgba(0,0,0,0.4);border-radius:8px;overflow:hidden;">
+        <thead style="background:rgba(255,255,255,0.1);font-size:12px;color:#ccc;">
+          <tr><th style="padding:12px;">Member Name</th><th style="padding:12px;">Contact</th><th style="padding:12px;">Deleted At</th><th style="padding:12px;">Action</th></tr>
+        </thead>
+        <tbody>${list.map(m => `
+          <tr style="border-bottom:1px solid rgba(255,255,255,0.05);">
+            <td style="padding:12px;"><strong>${m.full_name}</strong><br><span style="font-size:10px;color:#aaa;">Original ID: #${m.original_id}</span></td>
+            <td style="padding:12px;font-size:12px;color:#aaa;">${m.email}<br>${m.phone || 'N/A'}</td>
+            <td style="padding:12px;font-size:12px;color:#ccc;"><strong style="color:#ff9800;">${new Date(m.deleted_at).toLocaleString()}</strong><br><span style="font-size:10px;">By: ${m.deleted_by || 'admin'}</span></td>
+            <td style="padding:12px;"><button onclick="restoreDeletedMember(${m.id}, this)" style="padding:8px 14px;background:#4caf50;border:none;border-radius:6px;color:#fff;font-weight:bold;cursor:pointer;font-size:11px;white-space:nowrap;overflow:auto;">Restore</button></td>
+          </tr>`).join('')}</tbody>
+      </table>`;
   } catch (e) {
-    alert(e.message || 'Restore failed.');
+    content.innerHTML = `<div style="color:#f44336;padding:20px;">Failed to load deleted records: ${e.message || e}</div>`;
+  }
+}
+
+async function restoreDeletedMember(deletedId, btn) {
+  if (!confirm('Restore this member back to the Approved Members Pool?')) return;
+  btn.textContent = 'Restoring...';
+  btn.disabled = true;
+  try {
+    await apiCall('members/restore', { method: 'POST', body: JSON.stringify({ deletedId: Number(deletedId) }) });
+    logNotification(`Member Restore: Restored deleted member log ID ${deletedId} back to approved pool.`);
+    await loadVerificationDashboard();
+    document.getElementById('deletedMembersModal')?.remove();
+    await openDeletedMembersModal();
+  } catch (e) {
+    alert('Restore failed: ' + (e.message || e));
+    btn.textContent = 'Restore';
+    btn.disabled = false;
   }
 }
 
 async function deleteSelectedMembers() {
   if (selectedLoanIds.length === 0) return alert('No tracking rows selected.');
-  if (!confirm(`Remove ${selectedLoanIds.length} selected loan records from database?`)) return;
-  try {
-    const loansToDelete = (window.allLoans || []).filter(l => selectedLoanIds.includes(String(l.id)));
-    const deletedRecords = loansToDelete.map(l => ({
-      id: l.id,
-      borrower_name: l.borrower_name,
-      borrower_id: l.borrower_id,
-      amount: l.amount,
-      status: l.status,
-      deleted_at: new Date().toISOString(),
-      deleted_by: 'admin'
-    }));
-
-    saveDeletedLoanRecords([...deletedLoanRecords, ...deletedRecords]);
+  showAdminPasswordModal(`Delete ${selectedLoanIds.length} selected loan record(s)`, async (pass, modal) => {
+    await verifyAdminPassword(pass);
+    const selectedLoans = allLoansList.filter(l => selectedLoanIds.includes(String(l.id)));
+    trackingMetrics.deletedProfilesLog.push(...selectedLoans.map(l => ({ ...l, dateDeleted: new Date().toLocaleString() })));
     await apiCall('loans/drop-many', { method: 'DELETE', body: JSON.stringify({ ids: selectedLoanIds }) });
     selectedLoanIds = [];
+    modal.remove();
     await renderLoansTableDashboard();
     await loadDashboardTiles();
-  } catch (e) {
-    alert(e.message || 'Delete failed.');
-  }
+    alert('Selected loan records deleted successfully.');
+  });
+}
+
+function deleteApprovedMember(memberId, memberName) {
+  showAdminPasswordModal(`Delete Member: ${memberName}`, async (pass, modal, errorDiv) => {
+    const res = await fetch(`/api/members/approved/${memberId}`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: pass })
+    });
+    const data = await res.json();
+    if (!res.ok || data.status === 'fail' || data.status === 'error') {
+      throw new Error(data.message || 'Incorrect admin password.');
+    }
+    modal.remove();
+    logNotification(`Member Deleted: <strong>${memberName}</strong> (ID: ${memberId}) removed from approved pool.`);
+    await loadVerificationDashboard();
+    alert(`${memberName} has been deleted and logged to the deleted members tracker.`);
+  });
 }
 
 async function settleLoanInstantly(loanId) {
   try {
-    const loanObj = (window.allLoans || []).find(l => String(l.id) === String(loanId));
     await apiCall('loans/settle', { method: 'POST', body: JSON.stringify({ id: loanId }) });
     logNotification(`Admin Action: Force-settled loan file <code>${loanId}</code>.`);
-    if (loanObj) {
-      pushMemberNotification(`Your loan of KES ${parseFloat(loanObj.amount).toLocaleString()} has been force-settled by the Administrator.`, 'loan', loanObj.borrower_id);
-    }
     await renderLoansTableDashboard();
   } catch (e) { alert(e.message || 'Settle failed.'); }
 }
@@ -1105,30 +1029,21 @@ async function settleLoanInstantly(loanId) {
 async function dropLoanFile(loanId) {
   if (!confirm('Drop this transaction track trace entry?')) return;
   try {
-    const loanObj = (window.allLoans || []).find(l => String(l.id) === String(loanId));
-    if (loanObj) {
-      saveDeletedLoanRecords([...deletedLoanRecords, {
-        id: loanObj.id,
-        borrower_name: loanObj.borrower_name,
-        borrower_id: loanObj.borrower_id,
-        amount: loanObj.amount,
-        status: loanObj.status,
-        deleted_at: new Date().toISOString(),
-        deleted_by: 'admin'
-      }]);
+    // Log details of specific loan before deletion
+    const targetLoan = allLoansList.find(l => String(l.id) === String(loanId));
+    if (targetLoan) {
+      trackingMetrics.deletedProfilesLog.push({ ...targetLoan, dateDeleted: new Date().toLocaleString() });
     }
+
     await apiCall('loans/drop', { method: 'DELETE', body: JSON.stringify({ id: loanId }) });
-    if (loanObj) {
-      pushMemberNotification(`Your loan of KES ${parseFloat(loanObj.amount).toLocaleString()} has been dropped/removed by the Administrator.`, 'loan', loanObj.borrower_id);
-    }
     await renderLoansTableDashboard();
     await loadDashboardTiles();
   } catch (e) { alert(e.message || 'Drop failed.'); }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 //  REPAYMENTS LEDGER  (DB-backed: approved_members + loans + repayments)
-// ═══════════════════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 async function renderRepaymentsLedger() {
   const tbody = document.getElementById('repaymentsTableBody');
   if (!tbody) return;
@@ -1155,7 +1070,7 @@ async function renderRepaymentsLedger() {
       if (!hasDebt) {
         statusBadge = '<span style="color:#81c784; font-weight:bold;">[No Active Debts]</span>';
       } else if (isOverLimit) {
-        statusBadge = '<span style="color:#f44336; font-weight:bold;">⚠️ REPAYMENT HAZARD: LOAN OVER LIMIT!</span>';
+        statusBadge = '<span style="color:#f44336; font-weight:bold;">as i  REPAYMENT HAZARD: LOAN OVER LIMIT!</span>';
       } else {
         statusBadge = '<span style="color:#ff9800; font-weight:bold;">[Repayment Obligations Pending]</span>';
       }
@@ -1177,9 +1092,9 @@ async function renderRepaymentsLedger() {
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 //  CONTROL SECTOR DASHBOARD TILES  (DB stats)
-// ═══════════════════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 async function loadDashboardTiles() {
   try {
     const stats = await apiCall('loans/stats', { method: 'GET' });
@@ -1234,9 +1149,9 @@ async function exportLoansToCSV() {
   } catch (e) { alert(e.message); }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 //  TREASURER CONSOLE  (DB-backed)
-// ═══════════════════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 function syncGovernanceDOM() {
   renderSubsidiaryScopeOptions();
   populateSecretaryDropdowns();
@@ -1328,7 +1243,7 @@ function renderVoteResults() {
   const display = document.getElementById('resolutionStatusSummary');
   if (!display) return;
   const r = governanceSuiteState.resolutionVoteRecord;
-  display.innerHTML = `Resolution Ledger → Approved: <strong>[${r.Approve||0}]</strong> | Abstained: <strong>[${r.Abstain||0}]</strong> | Rejected: <strong>[${r.Reject||0}]</strong>`;
+  display.innerHTML = `Resolution Ledger a' Approved: <strong>[${r.Approve||0}]</strong> | Abstained: <strong>[${r.Abstain||0}]</strong> | Rejected: <strong>[${r.Reject||0}]</strong>`;
 }
 
 function populateSecretaryDropdowns() {
@@ -1353,11 +1268,27 @@ function populateSecretaryDropdowns() {
 function updateContactLink() {
   const dropdown  = document.getElementById('secContactDropdown');
   const container = document.getElementById('contactLinkContainer');
+  const target = document.getElementById('realtimeMemberTarget');
+  const nameInput = document.getElementById('realtimeMemberName');
+  const emailInput = document.getElementById('realtimeMemberEmail');
   if (!dropdown || !container) return;
   const mId = dropdown.value;
-  if (!mId) { container.innerHTML = ''; return; }
+  if (!mId) {
+    container.innerHTML = '';
+    if (target) target.textContent = 'Choose an active member above';
+    if (nameInput) nameInput.value = '';
+    if (emailInput) emailInput.value = '';
+    return;
+  }
   const member = membersArray.find(m => String(m.id) === mId);
-  if (member) container.innerHTML = `<a class="inline-link-btn" href="mailto:${member.email}">✉️ Open Thread: ${member.email}</a>`;
+  if (member) {
+    const name = member.full_name || member.name || 'Selected member';
+    const email = member.email || '';
+    container.innerHTML = `<a class="inline-link-btn" href="mailto:${encodeURIComponent(email)}">Open Thread: ${email}</a>`;
+    if (target) target.textContent = `Live target: ${name}${email ? ' | ' + email : ''}`;
+    if (nameInput) nameInput.value = name;
+    if (emailInput) emailInput.value = email;
+  }
 }
 
 function handleTxDropdownChange() {
@@ -1390,7 +1321,7 @@ async function submitLoanTx() {
   if (member) {
     const ceiling = (member.savingsAmount || 0) * 3;
     if (amount > ceiling) {
-      if (!confirm(`⚠️ Policy Violation: Requested KES ${amount.toFixed(2)} exceeds 3x savings ceiling of KES ${ceiling.toFixed(2)}.\n\nProceed anyway?`)) return;
+      if (!confirm(`as i  Policy Violation: Requested KES ${amount.toFixed(2)} exceeds 3x savings ceiling of KES ${ceiling.toFixed(2)}.\n\nProceed anyway?`)) return;
     }
   }
 
@@ -1399,9 +1330,8 @@ async function submitLoanTx() {
       method: 'POST',
       body: JSON.stringify({ member_id: dropdown.value, loanAmount: amount })
     });
-    logNotification(`Treasurer: Updated loan liability for <strong>${member?.full_name || dropdown.value}</strong> → KES ${amount.toFixed(2)}`);
-    trackingMetrics.updatedProfilesHistory.push({ id: dropdown.value, field: 'loanAmount', value: amount });
-    pushMemberNotification(`Loan balance updated by Administrator to KES ${amount.toLocaleString()}`, 'loan', dropdown.value);
+    logNotification(`Treasurer: Updated loan liability for <strong>${member?.full_name || dropdown.value}</strong> a' KES ${amount.toFixed(2)}`);
+    trackingMetrics.updatedProfilesHistory.push({ id: dropdown.value, field: 'loanAmount', value: amount, loggedAt: new Date().toLocaleString() });
     await loadTreasurerStats();
     await renderRepaymentsLedger();
     alert('Loan balance updated and logged to database.');
@@ -1419,9 +1349,8 @@ async function submitSavingsTx() {
       body: JSON.stringify({ member_id: dropdown.value, savingsAmount: amount })
     });
     const member = membersArray.find(m => String(m.id) === dropdown.value);
-    logNotification(`Treasurer: Updated savings footprint for <strong>${member?.full_name || dropdown.value}</strong> → KES ${amount.toFixed(2)}`);
-    trackingMetrics.updatedProfilesHistory.push({ id: dropdown.value, field: 'savingsAmount', value: amount });
-    pushMemberNotification(`Savings balance updated by Administrator to KES ${amount.toLocaleString()}`, 'system', dropdown.value);
+    logNotification(`Treasurer: Updated savings footprint for <strong>${member?.full_name || dropdown.value}</strong> a' KES ${amount.toFixed(2)}`);
+    trackingMetrics.updatedProfilesHistory.push({ id: dropdown.value, field: 'savingsAmount', value: amount, loggedAt: new Date().toLocaleString() });
     calculateSecEligibility();
     await loadTreasurerStats();
     await renderRepaymentsLedger();
@@ -1449,7 +1378,7 @@ function syncComplianceFormView() {
   const mId     = sel.value;
   if (!mId) {
     preview.innerHTML = '';
-    if (notice) notice.innerHTML = '⚠️ <strong>Validation Status:</strong> Choose a member record below to trigger the policy verification mechanism.';
+    if (notice) notice.innerHTML = 'as i  <strong>Validation Status:</strong> Choose a member record below to trigger the policy verification mechanism.';
     return;
   }
   const member = membersArray.find(m => String(m.id) === mId);
@@ -1459,21 +1388,21 @@ function syncComplianceFormView() {
   const cap      = savings * 3;
   const ok       = loan <= cap;
   if (notice) notice.innerHTML = ok
-    ? `✅ <strong>Validation Status:</strong> Policy check PASSED for <strong>${member.full_name || member.name}</strong>. Loan within 3x savings ceiling.`
-    : `⚠️ <strong>Validation Status:</strong> POLICY VIOLATION detected for <strong>${member.full_name || member.name}</strong>. Loan exceeds 3x savings limit!`;
+    ? `a... <strong>Validation Status:</strong> Policy check PASSED for <strong>${member.full_name || member.name}</strong>. Loan within 3x savings ceiling.`
+    : `as i  <strong>Validation Status:</strong> POLICY VIOLATION detected for <strong>${member.full_name || member.name}</strong>. Loan exceeds 3x savings limit!`;
   preview.innerHTML = `
     <div style="font-family:monospace; font-size:12px; line-height:1.8;">
       <strong>CHAMA OFFICIAL REGISTRY</strong><br>
-      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━<br>
+      a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"<br>
       Member: ${member.full_name || member.name}<br>
       Email:  ${member.email}<br>
       ID:     ${member.id}<br>
-      ────────────────────────────────<br>
+      a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"<br>
       Loan Balance:   KES ${loan.toFixed(2)}<br>
       Savings:        KES ${savings.toFixed(2)}<br>
       3x Cap:         KES ${cap.toFixed(2)}<br>
-      ────────────────────────────────<br>
-      Status: ${ok ? '✅ COMPLIANT' : '⚠️ OVER LIMIT'}
+      a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"<br>
+      Status: ${ok ? 'a... COMPLIANT' : 'as i  OVER LIMIT'}
     </div>`;
 }
 
@@ -1536,9 +1465,10 @@ function renderDragAndDropAgendas() {
   const agendaMembers = membersArray.filter(m =>  governanceSuiteState.agendaAssignedMemberIds.includes(String(m.id)));
 
   const renderBox = (el, items, boxType) => {
-    el.innerHTML = `<div style="font-size:11px; font-weight:bold; text-transform:uppercase; opacity:0.6; padding:8px 10px; border-bottom:1px solid rgba(255,255,255,0.08);">${boxType === 'pool' ? '📁 Member Pool' : '📋 Agenda Timeline'}</div>`;
+    el.dataset.dropTarget = boxType;
+    el.innerHTML = `<div class="drag-box-header">${boxType === 'pool' ? 'Member Pool' : 'Agenda Timeline'}</div>`;
     if (items.length === 0) {
-      el.innerHTML += `<div style="padding:12px; font-size:12px; opacity:0.5; font-style:italic;">Drop members here</div>`;
+      el.innerHTML += `<div class="drag-empty">Drop members here</div>`;
       return;
     }
     items.forEach(m => {
@@ -1546,15 +1476,37 @@ function renderDragAndDropAgendas() {
       div.className = 'drag-item';
       div.draggable = true;
       div.dataset.id = String(m.id);
-      div.style.cssText = 'padding:8px 12px; cursor:grab; border-bottom:1px solid rgba(255,255,255,0.05); font-size:13px;';
-      div.innerHTML = `<strong>${m.full_name || m.name}</strong><br><small style="opacity:0.65;">${m.email}</small>`;
+      div.dataset.sourceBox = boxType;
+      div.innerHTML = `
+        <span class="drag-item-copy"><strong>${m.full_name || m.name}</strong><small>${m.email || ''}</small></span>
+        <button type="button" class="drag-move-btn" title="${boxType === 'pool' ? 'Move to agenda timeline' : 'Return to member pool'}" aria-label="${boxType === 'pool' ? 'Move to agenda timeline' : 'Return to member pool'}">${boxType === 'pool' ? 'Add' : 'Return'}</button>`;
       div.addEventListener('dragstart', e => {
+        draggedAgendaMemberId = String(m.id);
+        e.dataTransfer.effectAllowed = 'move';
         e.dataTransfer.setData('text/plain', String(m.id));
+        e.dataTransfer.setData('application/x-member-id', String(m.id));
         div.classList.add('dragging');
       });
-      div.addEventListener('dragend', () => div.classList.remove('dragging'));
+      div.addEventListener('dragend', () => {
+        draggedAgendaMemberId = '';
+        div.classList.remove('dragging');
+        clearAgendaDropHighlights();
+      });
+      div.addEventListener('pointerdown', e => beginAgendaPointerDrag(e, String(m.id), boxType, div));
+      div.addEventListener('pointermove', updateAgendaPointerDrag);
+      div.addEventListener('pointerup', finishAgendaPointerDrag);
+      div.addEventListener('pointercancel', cancelAgendaPointerDrag);
+      div.addEventListener('dblclick', () => moveAgendaMember(String(m.id), boxType === 'pool' ? 'agenda' : 'pool'));
+      div.querySelector('.drag-move-btn')?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        moveAgendaMember(String(m.id), boxType === 'pool' ? 'agenda' : 'pool');
+      });
       // selection for copy/paste
       div.addEventListener('click', (ev) => {
+        if (suppressAgendaClick) {
+          suppressAgendaClick = false;
+          return;
+        }
         if (ev.ctrlKey || ev.metaKey) {
           div.classList.toggle('selected');
         } else {
@@ -1569,42 +1521,159 @@ function renderDragAndDropAgendas() {
 
   renderBox(pool,   poolMembers,   'pool');
   renderBox(agenda, agendaMembers, 'agenda');
+  bindAgendaDropZone(pool, 'pool');
+  bindAgendaDropZone(agenda, 'agenda');
 }
 
-function allowDrop(e) { e.preventDefault(); }
+function bindAgendaDropZone(el, targetBox) {
+  if (!el) return;
+  el.ondragover = (e) => allowDrop(e);
+  el.ondragenter = (e) => handleDragEnter(e, el.id);
+  el.ondragleave = (e) => handleDragLeave(e, el.id);
+  el.ondrop = (e) => handleDocumentDrop(e, targetBox);
+}
+
+function allowDrop(e) {
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+}
 
 function handleDragEnter(e, boxId) {
+  e.preventDefault();
   try { document.getElementById(boxId)?.classList.add('drop-over'); } catch(e){}
 }
 
 function handleDragLeave(e, boxId) {
+  const box = document.getElementById(boxId);
+  if (box && e.relatedTarget && box.contains(e.relatedTarget)) return;
   try { document.getElementById(boxId)?.classList.remove('drop-over'); } catch(e){}
 }
 
 function handleDocumentDrop(e, targetBox) {
   e.preventDefault();
-  const memberId = e.dataTransfer.getData('text/plain');
+  const memberId = e.dataTransfer.getData('application/x-member-id') || e.dataTransfer.getData('text/plain') || draggedAgendaMemberId;
   if (!memberId) return;
+  moveAgendaMember(memberId, targetBox);
+}
+
+function moveAgendaMember(memberId, targetBox) {
   if (targetBox === 'agenda') {
     if (!governanceSuiteState.agendaAssignedMemberIds.includes(memberId))
       governanceSuiteState.agendaAssignedMemberIds.push(memberId);
   } else {
     governanceSuiteState.agendaAssignedMemberIds = governanceSuiteState.agendaAssignedMemberIds.filter(id => id !== memberId);
   }
-  // clean visual drop-over states
-  try { document.getElementById('documentPool')?.classList.remove('drop-over'); } catch(e){}
-  try { document.getElementById('agendaTimeline')?.classList.remove('drop-over'); } catch(e){}
+  draggedAgendaMemberId = '';
+  clearAgendaDropHighlights();
   renderDragAndDropAgendas();
 }
 
-function sendEmail() {
+function clearAgendaDropHighlights() {
+  try { document.getElementById('documentPool')?.classList.remove('drop-over'); } catch(e){}
+  try { document.getElementById('agendaTimeline')?.classList.remove('drop-over'); } catch(e){}
+}
+
+function beginAgendaPointerDrag(e, memberId, sourceBox, itemEl) {
+  if (e.button !== 0 || e.target.closest('.drag-move-btn')) return;
+  pointerAgendaDrag = {
+    memberId,
+    sourceBox,
+    itemEl,
+    pointerId: e.pointerId,
+    startX: e.clientX,
+    startY: e.clientY,
+    active: false,
+    ghost: null
+  };
+  try { itemEl.setPointerCapture(e.pointerId); } catch (_) {}
+}
+
+function updateAgendaPointerDrag(e) {
+  if (!pointerAgendaDrag || pointerAgendaDrag.pointerId !== e.pointerId) return;
+  const dx = Math.abs(e.clientX - pointerAgendaDrag.startX);
+  const dy = Math.abs(e.clientY - pointerAgendaDrag.startY);
+
+  if (!pointerAgendaDrag.active && dx + dy > 8) {
+    pointerAgendaDrag.active = true;
+    suppressAgendaClick = true;
+    pointerAgendaDrag.itemEl.classList.add('dragging');
+    pointerAgendaDrag.ghost = pointerAgendaDrag.itemEl.cloneNode(true);
+    pointerAgendaDrag.ghost.classList.add('agenda-drag-ghost');
+    pointerAgendaDrag.ghost.querySelector('.drag-move-btn')?.remove();
+    document.body.appendChild(pointerAgendaDrag.ghost);
+  }
+
+  if (!pointerAgendaDrag.active) return;
+  e.preventDefault();
+  moveAgendaGhost(e.clientX, e.clientY);
+  setAgendaDragOverFromPoint(e.clientX, e.clientY);
+}
+
+function finishAgendaPointerDrag(e) {
+  if (!pointerAgendaDrag || pointerAgendaDrag.pointerId !== e.pointerId) return;
+  const dragState = pointerAgendaDrag;
+  const wasActive = dragState.active;
+  const dropBox = getAgendaDropBoxFromPoint(e.clientX, e.clientY);
+
+  cancelAgendaPointerDrag(e);
+
+  if (wasActive && dropBox) {
+    moveAgendaMember(dragState.memberId, dropBox.dataset.dropTarget || (dropBox.id === 'agendaTimeline' ? 'agenda' : 'pool'));
+  }
+}
+
+function cancelAgendaPointerDrag(e) {
+  if (!pointerAgendaDrag) return;
+  try { pointerAgendaDrag.itemEl.releasePointerCapture(e?.pointerId); } catch (_) {}
+  pointerAgendaDrag.itemEl.classList.remove('dragging');
+  pointerAgendaDrag.ghost?.remove();
+  pointerAgendaDrag = null;
+  clearAgendaDropHighlights();
+}
+
+function moveAgendaGhost(x, y) {
+  if (!pointerAgendaDrag?.ghost) return;
+  pointerAgendaDrag.ghost.style.left = `${x + 12}px`;
+  pointerAgendaDrag.ghost.style.top = `${y + 12}px`;
+}
+
+function getAgendaDropBoxFromPoint(x, y) {
+  const el = document.elementFromPoint(x, y);
+  return el?.closest?.('#documentPool, #agendaTimeline') || null;
+}
+
+function setAgendaDragOverFromPoint(x, y) {
+  clearAgendaDropHighlights();
+  const box = getAgendaDropBoxFromPoint(x, y);
+  box?.classList.add('drop-over');
+}
+
+function sendEmail(event) {
+  if (event) event.preventDefault();
   const dropdown = document.getElementById('secContactDropdown');
   const member   = membersArray.find(m => String(m.id) === (dropdown?.value || ''));
-  if (member) {
-    window.location.href = `mailto:${member.email}`;
-  } else {
+  if (!member) {
     alert('Please select a member from the Contact dropdown first.');
+    return;
   }
+
+  const nameInput = document.getElementById('realtimeMemberName');
+  const emailInput = document.getElementById('realtimeMemberEmail');
+  const subjectInput = document.getElementById('realtimeMemberSubject');
+  const messageInput = document.getElementById('realtimeMemberMessage');
+  const toEmail = (member.email || emailInput?.value || '').trim();
+  const fullName = (nameInput?.value || member.full_name || member.name || 'Member').trim();
+  const subject = (subjectInput?.value || '').trim();
+  const message = (messageInput?.value || '').trim();
+
+  if (!toEmail) return alert('Selected member does not have an email address.');
+  if (!subject) return alert('Please enter a subject.');
+  if (!message) return alert('Please write a message first.');
+
+  const body = `Hello ${fullName},\n\n${message}`;
+  window.location.href = `mailto:${encodeURIComponent(toEmail)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  if (subjectInput) subjectInput.value = '';
+  if (messageInput) messageInput.value = '';
 }
 
 // Copy/Paste buffer for drag items (IDs)
@@ -1653,12 +1722,34 @@ function buildRegistryText(memberId) {
     const savings = Number(m.savingsAmount || 0);
     const loan = Number(m.loanAmount || 0);
     const cap = savings * 3;
-    return `CHAMA OFFICIAL REGISTRY\nMember: ${m.full_name || m.name}\nEmail: ${m.email}\nID: ${m.id}\nLoan Balance: KES ${loan.toFixed(2)}\nSavings: KES ${savings.toFixed(2)}\n3x Cap: KES ${cap.toFixed(2)}\nStatus: ${loan <= cap ? 'COMPLIANT' : 'OVER LIMIT'}`;
+    return `CHAMA OFFICIAL REGISTRY\nMember: ${m.full_name || m.name}\nEmail: ${m.email}\nPhone: ${m.phone || 'N/A'}\nID: ${m.id}\nLoan Balance: KES ${loan.toFixed(2)}\nSavings: KES ${savings.toFixed(2)}\n3x Cap: KES ${cap.toFixed(2)}\nStatus: ${loan <= cap ? 'COMPLIANT' : 'OVER LIMIT'}`;
   }
 
   const header = ['id','full_name','email','phone','status'].join(',');
   const rows = (membersArray || []).map(m => [m.id, (m.full_name||m.name), (m.email||''), (m.phone||''), (m.status||'')].map(c => '"'+String(c).replace(/"/g,'""')+'"').join(','));
   return [header, ...rows].join('\n');
+}
+
+function normalizeSmsPhone(phone) {
+  const raw = String(phone || '').trim();
+  if (!raw || raw.toLowerCase() === 'n/a' || raw.toLowerCase() === 'no phone') return '';
+  const cleaned = raw.replace(/[^\d+]/g, '');
+  if (!cleaned || cleaned.length < 7) return '';
+  return cleaned.startsWith('+') ? '+' + cleaned.slice(1).replace(/\+/g, '') : cleaned.replace(/\+/g, '');
+}
+
+function getRegistryShareMembers(memberId) {
+  if (memberId) {
+    const one = (membersArray || []).find(x => String(x.id) === String(memberId));
+    return one ? [one] : [];
+  }
+  return membersArray || [];
+}
+
+function buildSmsUri(numbers, body) {
+  const recipients = numbers.join(',');
+  const encodedBody = encodeURIComponent(body.slice(0, 1400));
+  return `sms:${recipients}?body=${encodedBody}`;
 }
 
 function downloadRegistry() {
@@ -1683,13 +1774,19 @@ async function shareRegistry() {
     const selId = sel?.value || '';
     const txt = buildRegistryText(selId || undefined);
     if (!txt) return alert('No registry data to share');
+    const shareMembers = getRegistryShareMembers(selId || undefined);
+    const phones = [...new Set(shareMembers.map(m => normalizeSmsPhone(m.phone)).filter(Boolean))];
+    if (phones.length > 0) {
+      window.location.href = buildSmsUri(phones, txt);
+      return;
+    }
     if (navigator.share) {
       const file = new File([txt], `chama_registry_${Date.now()}.csv`, { type: 'text/csv' });
       await navigator.share({ files: [file], title: 'Chama Registry', text: 'Chama registry export' });
       return;
     }
-    // fallback: download
-    downloadRegistry();
+    await copyTextToClipboard(txt);
+    alert('No member phone numbers were found. Registry copied to clipboard instead.');
   } catch (e) { alert('Share failed: ' + (e.message || e)); }
 }
 
@@ -1705,9 +1802,9 @@ function copyRegistryToClipboard() {
   } catch (e) { alert('Copy failed: ' + (e.message || e)); }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 //  AUTOMATION  (DB-backed: automation_admins + scheduled_meetings)
-// ═══════════════════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 async function loadAutomationAdmins() {
   try {
     const rows = await apiCall('automation/admins', { method: 'GET' });
@@ -1770,8 +1867,8 @@ function renderMeetingsList() {
         <div style="background:rgba(0,224,255,0.06); border:1px solid rgba(0,224,255,0.15); border-radius:8px; padding:10px 14px;">
           <strong>${m.title}</strong>
           <span style="margin-left:10px; font-size:12px; color:#00e0ff;">[${m.platform}]</span><br>
-          <small style="opacity:0.7;">📅 ${m.meeting_date} at ${m.meeting_time} | Group: ${m.target_group}</small>
-          ${m.location ? `<br><small style="opacity:0.6;">🔗 ${m.location}</small>` : ''}
+          <small style="opacity:0.7;">Y"... ${m.meeting_date} at ${m.meeting_time} | Group: ${m.target_group}</small>
+          ${m.location ? `<br><small style="opacity:0.6;">Y"- ${m.location}</small>` : ''}
         </div>`).join('');
 }
 
@@ -1796,8 +1893,8 @@ async function createBroadcastMeeting() {
         subsidiary_slug: governanceSuiteState.activeSubsidiary
       })
     });
-    logNotification(`Automation: Scheduled broadcast meeting — <strong>${title}</strong> on ${date} at ${time}`);
-    pushMemberNotification(`New ${platform} Meeting Scheduled: ${title} on ${date} at ${time}`, 'meeting', 'all');
+    logNotification(`Automation: Scheduled broadcast meeting a" <strong>${title}</strong> on ${date} at ${time}`);
+    pushMemberNotification(`New ${platform} Meeting Scheduled: ${title} on ${date} at ${time}`);
 
     // Clear form
     ['meetingTitle','meetingDate','meetingTime','meetingLocation'].forEach(id => {
@@ -1809,9 +1906,9 @@ async function createBroadcastMeeting() {
   } catch (e) { alert(e.message || 'Error scheduling meeting.'); }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-//  SETTINGS  (UI preferences → localStorage only)
-// ═══════════════════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
+//  SETTINGS  (UI preferences a' localStorage only)
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 function changeBackground() {
   const url = (document.getElementById('bgImage')?.value || '').trim();
   if (!url) return alert('Please enter a background image URL.');
@@ -1880,15 +1977,15 @@ function loadCustomStylesFromStorage() {
 }
 
 function resetSettings() {
-  if (confirm('⚠️ This operation clears all local cache and preferences.\n\nProceed to reset app environment?')) {
+  if (confirm('as i  This operation clears all local cache and preferences.\n\nProceed to reset app environment?')) {
     localStorage.clear();
     location.reload();
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 //  UTILITY / MISC
-// ═══════════════════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 function filterMemberGridDisplay(filterMode) {
   trackingMetrics.activeFilterMode = filterMode;
   renderAllLists();
@@ -1915,9 +2012,9 @@ function openTileDetail(tileId) {
   showSection(target);
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 //  CORPORATE PORTAL INTERACTIVITY & FEEDBACK
-// ═══════════════════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 function logCorporateAction(message) {
   logNotification(`Corporate Portal: ${message}`);
   showToast(`Action Triggered: ${message}`, 'success');
@@ -1971,7 +2068,7 @@ function showToast(message, type = 'success') {
   toast.innerHTML = `
     <div style="display:flex; justify-content:space-between; align-items:center; gap:16px;">
       <span style="font-weight:500; letter-spacing:0.3px;">${message}</span>
-      <span style="cursor:pointer; opacity:0.6; font-weight:bold; font-size:16px; transition: opacity 0.2s;" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=0.6" onclick="this.parentElement.parentElement.remove()">×</span>
+      <span style="cursor:pointer; opacity:0.6; font-weight:bold; font-size:16px; transition: opacity 0.2s;" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=0.6" onclick="this.parentElement.parentElement.remove()">A-</span>
     </div>
   `;
   container.appendChild(toast);
@@ -1988,9 +2085,9 @@ function showToast(message, type = 'success') {
   }, 4500);
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 //  CORPORATE PORTAL DATA FETCHING & RENDERING
-// ═══════════════════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 let corpUsers = [];
 let corpRooms = [];
 let corpTravels = [];
@@ -2015,8 +2112,8 @@ async function loadCorporateUsers() {
     ['taskCreator', 'bookingOrganizer', 'travelExec'].forEach(selId => {
       const select = document.getElementById(selId);
       if (!select) return;
-      select.innerHTML = corpUsers.map(u => 
-        `<option value="${u.id}">${u.role === 'Executive' ? '👑' : '💼'} ${u.full_name} (${u.role})</option>`
+      select.innerHTML = corpUsers.map(u =>
+        `<option value="${u.id}">${u.role === 'Executive' ? 'Executive' : 'Secretary'} - ${u.full_name} (${u.role})</option>`
       ).join('');
     });
   } catch (e) {
@@ -2031,8 +2128,8 @@ async function loadCorporateRooms() {
 
     const select = document.getElementById('bookingRoomSelect');
     if (!select) return;
-    select.innerHTML = corpRooms.map(r => 
-      `<option value="${r.id}">🏢 ${r.name} (Cap: ${r.capacity})</option>`
+    select.innerHTML = corpRooms.map(r =>
+      `<option value="${r.id}">Y ${r.name} (Cap: ${r.capacity})</option>`
     ).join('');
   } catch (e) {
     console.error('Error loading corporate rooms:', e);
@@ -2055,7 +2152,7 @@ async function loadCorporateTasks() {
     container.innerHTML = data.map(t => {
       const priorityColor = t.priority === 'Critical' ? '#f44336' : t.priority === 'High' ? '#ff9800' : '#00e0ff';
       const isAssigned = t.status === 'Assigned';
-      
+
       let delegateHtml = '';
       if (secretaries.length > 0) {
         delegateHtml = `
@@ -2106,7 +2203,7 @@ async function loadCorporateBookings() {
         <div style="padding:6px; background:rgba(255,255,255,0.03); border-radius:4px; border-left:3px solid #4caf50; margin-bottom:6px;">
           <div style="font-weight:600;">${b.title}</div>
           <div style="opacity:0.8; font-size:10px; margin-top:2px;">
-            <span>🏢 ${b.room_name}</span> | 🕒 ${start} - ${end} (${b.timezone})
+            <span>Y ${b.room_name}</span> | Y*' ${start} - ${end} (${b.timezone})
           </div>
           <div style="opacity:0.6; font-size:9px;">Host: ${b.organizer_name}</div>
         </div>
@@ -2130,17 +2227,17 @@ async function loadCorporateDocuments() {
 
     container.innerHTML = data.map(d => {
       const isLocked = d.is_locked === 1 || d.is_locked === true;
-      const lockBadge = isLocked 
-        ? `<span class="badge" style="background:#f44336; font-size:9px;">Locked by ${d.locked_by_name || 'Admin'}</span>` 
+      const lockBadge = isLocked
+        ? `<span class="badge" style="background:#f44336; font-size:9px;">Locked by ${d.locked_by_name || 'Admin'}</span>`
         : `<span class="badge" style="background:#4caf50; font-size:9px;">Unlocked</span>`;
-      
-      const lockButtonText = isLocked ? '🔑 Unlock' : '🔒 Lock';
+
+      const lockButtonText = isLocked ? 'Unlock' : 'Lock';
 
       return `
         <div class="hub-module-card" style="padding:10px; margin-bottom:0; background:rgba(255,255,255,0.03); display:flex; flex-direction:column; gap:6px;">
           <div style="display:flex; justify-content:space-between; align-items:flex-start;">
             <div style="display:flex; align-items:center; gap:8px;">
-              <span style="font-size:18px;">📄</span>
+              <span style="font-size:18px;">DOC</span>
               <div>
                 <strong>${d.filename}</strong>
                 <div style="font-size:9px; opacity:0.5;">s3://${d.s3_bucket}/${d.s3_key}</div>
@@ -2150,7 +2247,7 @@ async function loadCorporateDocuments() {
           </div>
           <div style="display:flex; gap:6px; margin-top:4px;">
             <button class="action-btn" style="flex:1; font-size:10px; padding:4px 8px; background:rgba(255,255,255,0.1);" onclick="toggleCorpDocumentLock(${d.id}, ${isLocked ? 1 : 0})">${lockButtonText}</button>
-            <button class="action-btn" style="flex:1; font-size:10px; padding:4px 8px; background:#9c27b0;" ${isLocked ? 'disabled style="opacity:0.5;"' : ''} onclick="signCorpDocument(${d.id})">✍️ Digital Sign</button>
+            <button class="action-btn" style="flex:1; font-size:10px; padding:4px 8px; background:#9c27b0;" ${isLocked ? 'disabled style="opacity:0.5;"' : ''} onclick="signCorpDocument(${d.id})">Digital Sign</button>
           </div>
         </div>
       `;
@@ -2172,11 +2269,11 @@ async function loadCorporateCommunications() {
     }
 
     container.innerHTML = data.map(c => {
-      let icon = '✉️';
+      let icon = 'Email';
       let color = '#00bcd4';
-      if (c.source === 'Phone') { icon = '📞'; color = '#ff9800'; }
-      if (c.source === 'Visitor') { icon = '👤'; color = '#81c784'; }
-      if (c.source === 'Chat') { icon = '💬'; color = '#e91e63'; }
+      if (c.source === 'Phone') { icon = 'Phone'; color = '#ff9800'; }
+      if (c.source === 'Visitor') { icon = 'Visitor'; color = '#81c784'; }
+      if (c.source === 'Chat') { icon = 'Chat'; color = '#e91e63'; }
 
       return `
         <div style="padding:6px; background:rgba(255,255,255,0.02); border-radius:4px; border-left:3px solid ${color}; display:flex; gap:8px; align-items:center;">
@@ -2203,7 +2300,7 @@ async function loadCorporateTravelAndExpenses() {
     // Populate travel context dropdown in expense report
     const select = document.getElementById('expenseTravelId');
     if (select) {
-      select.innerHTML = `<option value="">-- Link to Trip --</option>` + corpTravels.map(t => 
+      select.innerHTML = `<option value="">-- Link to Trip --</option>` + corpTravels.map(t =>
         `<option value="${t.id}">${t.executive_name} to ${t.destination}</option>`
       ).join('');
     }
@@ -2256,7 +2353,7 @@ async function loadPerformanceTelemetry() {
           return `
             <div>
               <div style="display:flex; justify-content:space-between; font-size:11px; margin-bottom:4px;">
-                <span>👤 <strong>${w.full_name}</strong></span>
+                <span><strong>${w.full_name}</strong></span>
                 <span>${w.current_workload} Active Tasks (Capacity: ${percentage}%)</span>
               </div>
               <div style="height:8px; background:rgba(255,255,255,0.1); border-radius:4px; overflow:hidden;">
@@ -2281,7 +2378,7 @@ async function loadPerformanceTelemetry() {
           const displayTime = minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
           return `
             <div style="display:flex; justify-content:space-between; border-bottom:1px solid rgba(255,255,255,0.05); padding:6px 0;">
-              <span>💼 <strong>${a.secretary_name}</strong></span>
+              <span><strong>${a.secretary_name}</strong></span>
               <span>Avg SLA Response: <strong style="color:#81c784;">${displayTime}</strong> (${a.completed_count} tasks done)</span>
             </div>
           `;
@@ -2324,7 +2421,7 @@ async function submitCorporateTask() {
     document.getElementById('taskDeadline').value = '';
 
     showToast(`Task successfully routed! Status: ${result.status}`, 'success');
-    logNotification(`Corporate Portal: Submitted and routed administrative task — "${title}"`);
+    logNotification(`Corporate Portal: Submitted and routed administrative task a" "${title}"`);
     await loadCorporatePortal();
   } catch (e) {
     alert(e.message || 'Error routing task.');
@@ -2372,7 +2469,7 @@ async function submitCorporateBooking() {
     document.getElementById('bookingEnd').value = '';
 
     showToast('Boardroom reservation confirmed!', 'success');
-    logNotification(`Corporate Portal: Confirmed boardroom booking — "${title}"`);
+    logNotification(`Corporate Portal: Confirmed boardroom booking a" "${title}"`);
     await loadCorporatePortal();
   } catch (e) {
     alert(e.message || 'Booking conflict encountered.');
@@ -2517,12 +2614,12 @@ async function submitCorporateExpense() {
   }
 }
 
-// ═══════════════════════════════════════════════════════════════
-//  MAIN SAFEGUARD — TREASURER FINANCIAL OVERSIGHT ENGINE
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
+//  MAIN SAFEGUARD a" TREASURER FINANCIAL OVERSIGHT ENGINE
 //  All 6 modules + charts + gauges + AGM mode + audit trail
-// ═══════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 
-// ── In-memory Safeguard state ──────────────────────────────────
+// a"a" In-memory Safeguard state a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"
 const SG = {
   budgets:    [],
   compliance: [],
@@ -2535,7 +2632,7 @@ const SG = {
   chartInstances: {},
 };
 
-// ── Panel Toggle ───────────────────────────────────────────────
+// a"a" Panel Toggle a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"
 function toggleSafeguardPanel() {
   const panel = document.getElementById('safeguardPanel');
   const btn   = document.getElementById('safeguardTriggerBtn');
@@ -2543,8 +2640,8 @@ function toggleSafeguardPanel() {
   const isOpen = panel.style.display !== 'none';
   panel.style.display = isOpen ? 'none' : 'block';
   btn.textContent = isOpen
-    ? '🛡️ Main Safeguard — Financial Oversight System'
-    : '✕ Close Main Safeguard Panel';
+    ? 'Yi  Main Safeguard a" Financial Oversight System'
+    : 'a* Close Main Safeguard Panel';
   btn.style.background = isOpen
     ? 'linear-gradient(135deg, #e91e63, #ff5722, #ff9800)'
     : 'linear-gradient(135deg, #333, #555)';
@@ -2563,7 +2660,7 @@ function toggleSafeguardPanel() {
   }
 }
 
-// ── Tab Switching ──────────────────────────────────────────────
+// a"a" Tab Switching a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"
 function switchSafeguardTab(tabName) {
   SG.activeTab = tabName;
   document.querySelectorAll('.safeguard-tab-content').forEach(el => el.classList.remove('active'));
@@ -2581,12 +2678,12 @@ function switchSafeguardTab(tabName) {
   if (tabName === 'assets')    { loadFixedAssets(); loadInsuranceAlerts(); }
 }
 
-// ── Stats Tiles ────────────────────────────────────────────────
+// a"a" Stats Tiles a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"
 async function loadSafeguardStats() {
   try {
     const data = await apiCall('safeguard/stats', { method: 'GET' });
     const s = data;
-    const set = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val ?? '—'; };
+    const set = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val ?? 'a"'; };
     set('sgStatBudgets', s.budgets?.total_budgets   ?? 0);
     set('sgStatFunding', s.funding?.total_sources   ?? 0);
     set('sgStatTxns',    s.ledgers?.total_transactions ?? 0);
@@ -2598,9 +2695,9 @@ async function loadSafeguardStats() {
   }
 }
 
-// ══════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 // TAB 1: FINANCIAL OVERSIGHT
-// ══════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 
 // Live budget variance preview
 function sgUpdateBudgetVariance() {
@@ -2650,7 +2747,7 @@ async function loadSafeguardBudgets() {
         </tbody>
       </table>`;
   } catch (e) {
-    container.innerHTML = `<div class="sg-alert danger"><span>⚠️</span><span>Failed to load budgets: ${e.message}</span></div>`;
+    container.innerHTML = `<div class="sg-alert danger"><span>as i </span><span>Failed to load budgets: ${e.message}</span></div>`;
   }
 }
 
@@ -2673,7 +2770,7 @@ async function saveSafeguardBudget() {
     });
     document.getElementById('sgBudgetVarianceDisplay').textContent = 'KES 0.00 (0.00%)';
     showToast('Budget entry saved successfully!', 'success');
-    logNotification(`Safeguard: New budget entry — "${name}" (${category}, FY${year})`);
+    logNotification(`Safeguard: New budget entry a" "${name}" (${category}, FY${year})`);
     await loadSafeguardBudgets();
     await loadSafeguardStats();
   } catch (e) { alert(e.message || 'Failed to save budget.'); }
@@ -2699,7 +2796,7 @@ function renderStaffLogs(logs) {
         <strong style="font-size:13px;">${l.subject}</strong>
         <span class="sg-badge ${sClass}">${l.severity}</span>
       </div>
-      <div style="font-size:11px;opacity:0.7;">${l.staff_member_name || 'Staff'} · ${l.staff_email || ''} · ${new Date(l.created_at).toLocaleDateString()}</div>
+      <div style="font-size:11px;opacity:0.7;">${l.staff_member_name || 'Staff'} A ${l.staff_email || ''} A ${new Date(l.created_at).toLocaleDateString()}</div>
       ${l.details ? `<div style="font-size:12px;margin-top:4px;opacity:0.85;">${l.details}</div>` : ''}
     </div>`;
   }).join('');
@@ -2712,7 +2809,7 @@ function renderAuditorLogs(logs) {
   el.innerHTML = logs.map(l => `
     <div style="padding:10px;border-bottom:1px solid rgba(255,255,255,0.05);">
       <strong style="font-size:13px;">${l.subject}</strong>
-      <div style="font-size:11px;opacity:0.7;margin-top:2px;">Auditor: ${l.funder_name || l.staff_member_name || 'N/A'} · ${new Date(l.created_at).toLocaleDateString()}</div>
+      <div style="font-size:11px;opacity:0.7;margin-top:2px;">Auditor: ${l.funder_name || l.staff_member_name || 'N/A'} A ${new Date(l.created_at).toLocaleDateString()}</div>
       ${l.details ? `<div style="font-size:12px;margin-top:4px;">${l.details}</div>` : ''}
     </div>`).join('');
 }
@@ -2734,7 +2831,7 @@ async function sgLogStaffNote() {
       const el = document.getElementById(id); if (el) el.value = '';
     });
     showToast(`Staff note logged: "${subject}"`, 'success');
-    logNotification(`Safeguard: Staff liaison note logged — "${subject}" (${severity})`);
+    logNotification(`Safeguard: Staff liaison note logged a" "${subject}" (${severity})`);
     await loadComplianceLogs();
   } catch (e) { alert(e.message || 'Failed to log staff note.'); }
 }
@@ -2754,7 +2851,7 @@ async function sgLogAuditQuery() {
       const el = document.getElementById(id); if (el) el.value = '';
     });
     showToast('Auditor query submitted!', 'success');
-    logNotification(`Safeguard: Auditor query logged — "${subject}"`);
+    logNotification(`Safeguard: Auditor query logged a" "${subject}"`);
     await loadComplianceLogs();
   } catch (e) { alert(e.message || 'Failed to log auditor query.'); }
 }
@@ -2770,9 +2867,9 @@ function updateAuditScore() {
   if (text) { text.textContent = `${pct}%`; text.style.color = pct >= 80 ? '#81c784' : pct >= 50 ? '#ff9800' : '#f44336'; }
 }
 
-// ══════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 // TAB 2: FUNDING & FUNDRAISING
-// ══════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 function sgUpdateFundProgress() {
   const target   = parseFloat(document.getElementById('sgFundTarget')?.value)   || 0;
   const received = parseFloat(document.getElementById('sgFundReceived')?.value) || 0;
@@ -2814,7 +2911,7 @@ async function loadFundingSources() {
               return `<tr>
                 <td><strong>${f.source_name}</strong></td>
                 <td>${f.source_type.replace('_',' ')}</td>
-                <td>${f.funder_body || '—'}</td>
+                <td>${f.funder_body || 'a"'}</td>
                 <td>KES ${Number(f.amount_awarded).toLocaleString()}</td>
                 <td>KES ${Number(f.amount_received).toLocaleString()}</td>
                 <td>KES ${Number(f.amount_spent).toLocaleString()}</td>
@@ -2837,11 +2934,11 @@ async function loadFundingSources() {
     if (alertEl) {
       const alerts = data.filter(f => !f.restriction_compliant || !f.legislative_check);
       if (alerts.length === 0) {
-        alertEl.innerHTML = '<div class="sg-alert success"><span>✅</span><span>All funding sources are compliant with their conditions and legislative requirements.</span></div>';
+        alertEl.innerHTML = '<div class="sg-alert success"><span>a...</span><span>All funding sources are compliant with their conditions and legislative requirements.</span></div>';
       } else {
         alertEl.innerHTML = alerts.map(f => `
           <div class="sg-alert danger">
-            <span>🚨</span>
+            <span>Ys </span>
             <div><strong>${f.source_name}</strong> (${f.funder_body || f.source_type})<br>
             <span style="font-size:11px;">${!f.restriction_compliant ? 'Usage restriction violated. ' : ''}${!f.legislative_check ? 'Legislative compliance check failed.' : ''}</span>
             </div>
@@ -2851,7 +2948,7 @@ async function loadFundingSources() {
 
     renderFundingChart(data);
   } catch (e) {
-    if (tableEl) tableEl.innerHTML = `<div class="sg-alert danger"><span>⚠️</span><span>Failed to load funding: ${e.message}</span></div>`;
+    if (tableEl) tableEl.innerHTML = `<div class="sg-alert danger"><span>as i </span><span>Failed to load funding: ${e.message}</span></div>`;
   }
 }
 
@@ -2875,7 +2972,7 @@ async function addFundingSource() {
     document.getElementById('sgFundProgressBar').style.width = '0%';
     document.getElementById('sgFundProgressPct').textContent = '0%';
     showToast(`Funding source registered: "${name}"`, 'success');
-    logNotification(`Safeguard: Funding source registered — "${name}" (${type})`);
+    logNotification(`Safeguard: Funding source registered a" "${name}" (${type})`);
     await loadFundingSources();
     await loadSafeguardStats();
   } catch (e) { alert(e.message || 'Failed to add funding source.'); }
@@ -2952,9 +3049,9 @@ function renderFundingChart(data) {
   ctx.stroke();
 }
 
-// ══════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 // TAB 3: FINANCIAL PLANNING & BUDGETING
-// ══════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 async function addForecast() {
   const name     = document.getElementById('sgForecastName')?.value.trim();
   const type     = document.getElementById('sgForecastType')?.value;
@@ -2978,7 +3075,7 @@ async function addForecast() {
       const el = document.getElementById(id); if (el) el.value = '';
     });
     showToast('Forecast entry created!', 'success');
-    logNotification(`Safeguard: Forecast created — "${name}" (${type}, FY${year} ${quarter})`);
+    logNotification(`Safeguard: Forecast created a" "${name}" (${type}, FY${year} ${quarter})`);
     await loadRevisedForecasts();
     renderReservesGauge();
   } catch (e) { alert(e.message || 'Failed to create forecast.'); }
@@ -3023,7 +3120,7 @@ async function loadRevisedForecasts() {
     // Update gauge with first forecast's reserve data
     if (data[0]) renderReservesGaugeFromData(data[0]);
   } catch (e) {
-    el.innerHTML = `<div class="sg-alert danger"><span>⚠️</span><span>Failed to load forecasts: ${e.message}</span></div>`;
+    el.innerHTML = `<div class="sg-alert danger"><span>as i </span><span>Failed to load forecasts: ${e.message}</span></div>`;
   }
 }
 
@@ -3055,7 +3152,7 @@ function runWhatIfSimulation() {
   set('sgWIFRevenue', fmt(projRevenue));
   set('sgWIFCosts',   fmt(projCosts));
   const netEl = document.getElementById('sgWIFNet');
-  if (netEl) { netEl.textContent = (net < 0 ? '−' : '') + fmt(net); netEl.style.color = net >= 0 ? '#81c784' : '#f44336'; }
+  if (netEl) { netEl.textContent = (net < 0 ? '-' : '') + fmt(net); netEl.style.color = net >= 0 ? '#81c784' : '#f44336'; }
   set('sgWIFReserve', fmt(reserveContr));
 
   const riskEl = document.getElementById('sgWIFRisk');
@@ -3068,12 +3165,12 @@ function runWhatIfSimulation() {
   }
 }
 
-// ══════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 // TAB 4: FINANCIAL REPORTING TOOLKIT
-// ══════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 async function generateFinancialPositionReport() {
   const btn = document.querySelector('[onclick="generateFinancialPositionReport()"]');
-  if (btn) { btn.textContent = '⏳ Compiling Report...'; btn.disabled = true; }
+  if (btn) { btn.textContent = 'a3 Compiling Report...'; btn.disabled = true; }
   try {
     // Gather all safeguard data
     const [budgets, funding, forecasts, ledgers, assets, stats] = await Promise.all([
@@ -3095,11 +3192,11 @@ async function generateFinancialPositionReport() {
     const now           = new Date().toLocaleDateString('en-KE', { day:'2-digit', month:'long', year:'numeric' });
 
     const report = `
-MAIN SAFEGUARD — FINANCIAL POSITION REPORT
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+MAIN SAFEGUARD a" FINANCIAL POSITION REPORT
+a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"
 Generated : ${now}
 System    : Eldoret Chama Table-Banking Portal
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"
 
 I. BUDGET POSITION
    Total Allocated Budget  : KES ${totalBudget.toLocaleString()}
@@ -3117,12 +3214,12 @@ III. BANKING & TRANSACTIONS
    Total Lodgements In     : KES ${totalLodge.toLocaleString()}
    Net Cash Position       : KES ${(totalLodge - totalPayments).toLocaleString()}
    Transactions Logged     : ${stats?.ledgers?.total_transactions ?? 0}
-   Audit-Flagged Records   : ${flagged} ${flagged > 0 ? '⚠️ REQUIRES REVIEW' : '✅'}
+   Audit-Flagged Records   : ${flagged} ${flagged > 0 ? 'as i  REQUIRES REVIEW' : 'a...'}
 
 IV. ASSETS & INSURANCE
    Total Asset Book Value  : KES ${totalAssets.toLocaleString()}
    Total Assets Logged     : ${(assets||[]).length}
-   Expired Insurance Count : ${stats?.assets?.expired_insurance_count ?? 0} ${(stats?.assets?.expired_insurance_count ?? 0) > 0 ? '⚠️ IMMEDIATE ACTION REQUIRED' : '✅'}
+   Expired Insurance Count : ${stats?.assets?.expired_insurance_count ?? 0} ${(stats?.assets?.expired_insurance_count ?? 0) > 0 ? 'as i  IMMEDIATE ACTION REQUIRED' : 'a...'}
 
 V. FORECASTS
    Forecast Entries        : ${(forecasts||[]).length}
@@ -3130,9 +3227,9 @@ V. FORECASTS
    Variance Coverage       : ${forecasts?.[0] ? `${forecasts[0].variance_pct}%` : 'N/A'}
    Reserves Coverage       : ${forecasts?.[0] ? `${forecasts[0].reserves_coverage_pct}%` : 'N/A'}
 
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-END OF REPORT — Generated by Main Safeguard System
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"
+END OF REPORT a" Generated by Main Safeguard System
+a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"
     `.trim();
 
     const reportDiv = document.getElementById('sgFinancialReport');
@@ -3144,7 +3241,7 @@ END OF REPORT — Generated by Main Safeguard System
   } catch (e) {
     alert('Report generation failed: ' + e.message);
   } finally {
-    if (btn) { btn.textContent = '🖨️ Generate Position Report'; btn.disabled = false; }
+    if (btn) { btn.textContent = 'Generate Position Report'; btn.disabled = false; }
   }
 }
 
@@ -3155,7 +3252,7 @@ function toggleAGMPresenterMode() {
   const hub    = document.getElementById('secretaryHub');
   SG.agmMode   = toggle?.checked ?? false;
   if (hub) { hub.classList.toggle('agm-presenter-mode', SG.agmMode); }
-  if (label) label.textContent = SG.agmMode ? '✅ AGM Mode Active — Disable' : 'Enable AGM Mode';
+  if (label) label.textContent = SG.agmMode ? 'a... AGM Mode Active a" Disable' : 'Enable AGM Mode';
   showToast(SG.agmMode ? 'AGM Presenter Mode enabled. Clean view active.' : 'AGM Presenter Mode disabled.', 'success');
   logNotification(`Safeguard: AGM Presenter Mode ${SG.agmMode ? 'ENABLED' : 'DISABLED'}.`);
 }
@@ -3179,7 +3276,7 @@ function renderReservesGaugeFromData(f) {
   set('sgInvestmentTargetVal',fmt(investTarget));
   set('sgReservesPct',        `${Math.round(coveragePct)}%`);
 
-  // Update SVG gauge fill (circumference = 2πr = 314 for r=50)
+  // Update SVG gauge fill (circumference = 2Ir = 314 for r=50)
   const circumference = 314;
   const offset = circumference - (coveragePct / 100) * circumference;
   const fillEl = document.getElementById('sgReservesGaugeFill');
@@ -3199,15 +3296,15 @@ function renderReservesGaugeFromData(f) {
     else                         { badgeEl.textContent = 'Critical Shortfall'; badgeEl.className = 'sg-badge critical'; }
   }
   if (adviceEl) {
-    if (coveragePct >= 100) adviceEl.textContent = '✅ Reserves policy fully met. Consider reviewing investment allocation for surplus funds.';
-    else if (coveragePct >= 75) adviceEl.textContent = `📈 Reserves ${Math.round(coveragePct)}% of target. KES ${(reservesTarget - currentReserves).toLocaleString()} needed to reach full policy.`;
-    else adviceEl.textContent = `⚠️ Reserve shortfall: KES ${(reservesTarget - currentReserves).toLocaleString()} required. Recommend reducing discretionary spend and increasing contributions.`;
+    if (coveragePct >= 100) adviceEl.textContent = 'a... Reserves policy fully met. Consider reviewing investment allocation for surplus funds.';
+    else if (coveragePct >= 75) adviceEl.textContent = `Y" Reserves ${Math.round(coveragePct)}% of target. KES ${(reservesTarget - currentReserves).toLocaleString()} needed to reach full policy.`;
+    else adviceEl.textContent = `as i  Reserve shortfall: KES ${(reservesTarget - currentReserves).toLocaleString()} required. Recommend reducing discretionary spend and increasing contributions.`;
   }
 }
 
-// ══════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 // TAB 5: BANKING & BOOK-KEEPING CONTROLS
-// ══════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 async function loadBankLedgers() {
   const el = document.getElementById('sgBankLedgerTable');
   if (!el) return;
@@ -3234,16 +3331,16 @@ async function loadBankLedgers() {
               <td>${t.account_name}</td>
               <td><span style="color:${txColors[t.transaction_type]||'#ccc'};font-weight:600;">${t.transaction_type.replace(/_/g,' ')}</span></td>
               <td><strong>KES ${Number(t.amount).toLocaleString()}</strong></td>
-              <td>${t.payee_or_payer || '—'}</td>
+              <td>${t.payee_or_payer || 'a"'}</td>
               <td>${t.handled_by}</td>
               <td>${t.receipt_reference || '<span style="color:#ff9800;font-size:10px;">MISSING</span>'}</td>
-              <td>${flagged ? '<span class="sg-badge critical">⚠️ Flagged</span>' : '<span class="sg-badge compliant">✅ Clear</span>'}</td>
+              <td>${flagged ? '<span class="sg-badge critical">as i  Flagged</span>' : '<span class="sg-badge compliant">a... Clear</span>'}</td>
             </tr>`;
           }).join('')}
         </tbody>
       </table>`;
   } catch (e) {
-    el.innerHTML = `<div class="sg-alert danger"><span>⚠️</span><span>Failed to load ledger: ${e.message}</span></div>`;
+    el.innerHTML = `<div class="sg-alert danger"><span>as i </span><span>Failed to load ledger: ${e.message}</span></div>`;
   }
 }
 
@@ -3284,10 +3381,10 @@ async function addBankLedgerEntry() {
     const notice = document.getElementById('sgBankTriggerNotice');
     if (notice) notice.style.display = 'none';
     showToast(
-      noticedFlagged ? '⚠️ Transaction recorded — auto-flagged for audit review!' : '✅ Transaction recorded successfully.',
+      noticedFlagged ? 'as i  Transaction recorded a" auto-flagged for audit review!' : 'a... Transaction recorded successfully.',
       noticedFlagged ? 'warning' : 'success'
     );
-    logNotification(`Safeguard: Bank transaction recorded — ${txType} of KES ${Number(amount).toLocaleString()} by ${handler}${noticedFlagged ? ' [AUTO-FLAGGED]' : ''}`);
+    logNotification(`Safeguard: Bank transaction recorded a" ${txType} of KES ${Number(amount).toLocaleString()} by ${handler}${noticedFlagged ? ' [AUTO-FLAGGED]' : ''}`);
     await loadBankLedgers();
     await loadFlaggedRecords();
     await loadSafeguardStats();
@@ -3344,13 +3441,13 @@ async function loadFlaggedRecords() {
         </tbody>
       </table>`;
   } catch (e) {
-    el.innerHTML = `<div class="sg-alert danger"><span>⚠️</span><span>Failed to load flagged records: ${e.message}</span></div>`;
+    el.innerHTML = `<div class="sg-alert danger"><span>as i </span><span>Failed to load flagged records: ${e.message}</span></div>`;
   }
 }
 
-// ══════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 // TAB 6: FIXED ASSETS & STOCK CONTROL
-// ══════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 function sgCalcNetBookValue() {
   const cost   = parseFloat(document.getElementById('sgAssetCost')?.value)   || 0;
   const accDep = parseFloat(document.getElementById('sgAssetAccDep')?.value) || 0;
@@ -3368,8 +3465,8 @@ function sgCheckInsuranceExpiry() {
   const today  = new Date();
   const days   = Math.ceil((expiry - today) / 86400000);
   if (!expiryInput.value) { warningEl.style.display = 'none'; return; }
-  if (days <= 0)      { warningEl.style.display = 'flex'; warningEl.className = 'sg-alert danger';  if (msgEl) msgEl.textContent = `⛔ Insurance EXPIRED ${Math.abs(days)} day(s) ago! Immediate renewal required.`; }
-  else if (days <= 30){ warningEl.style.display = 'flex'; warningEl.className = 'sg-alert warning'; if (msgEl) msgEl.textContent = `⚠️ Insurance expires in ${days} day(s). Schedule renewal now.`; }
+  if (days <= 0)      { warningEl.style.display = 'flex'; warningEl.className = 'sg-alert danger';  if (msgEl) msgEl.textContent = `a" Insurance EXPIRED ${Math.abs(days)} day(s) ago! Immediate renewal required.`; }
+  else if (days <= 30){ warningEl.style.display = 'flex'; warningEl.className = 'sg-alert warning'; if (msgEl) msgEl.textContent = `as i  Insurance expires in ${days} day(s). Schedule renewal now.`; }
   else                { warningEl.style.display = 'none'; }
 }
 
@@ -3399,11 +3496,11 @@ async function loadFixedAssets() {
             const daysLeft = expiry ? Math.ceil((expiry - new Date()) / 86400000) : null;
             const expiryDisplay = expiry
               ? `<span style="color:${daysLeft <= 0 ? '#f44336' : daysLeft <= 30 ? '#ff9800' : '#81c784'};">${expiry.toLocaleDateString()}${daysLeft <= 30 ? ` (${daysLeft}d)` : ''}</span>`
-              : '<span style="opacity:0.5;">—</span>';
+              : '<span style="opacity:0.5;">a"</span>';
             return `<tr>
               <td><strong>${a.asset_name}</strong></td>
               <td>${a.asset_category}</td>
-              <td><code style="font-size:10px;">${a.asset_tag || '—'}</code></td>
+              <td><code style="font-size:10px;">${a.asset_tag || 'a"'}</code></td>
               <td>KES ${Number(a.purchase_cost).toLocaleString()}</td>
               <td style="color:#81c784;font-weight:600;">KES ${nbv.toLocaleString()}</td>
               <td>${a.stock_quantity || 0}</td>
@@ -3417,7 +3514,7 @@ async function loadFixedAssets() {
 
     renderAssetChart(data);
   } catch (e) {
-    el.innerHTML = `<div class="sg-alert danger"><span>⚠️</span><span>Failed to load assets: ${e.message}</span></div>`;
+    el.innerHTML = `<div class="sg-alert danger"><span>as i </span><span>Failed to load assets: ${e.message}</span></div>`;
   }
 }
 
@@ -3454,7 +3551,7 @@ async function addFixedAsset() {
     document.getElementById('sgAssetNBV').textContent = 'KES 0.00';
     document.getElementById('sgInsExpiryWarning').style.display = 'none';
     showToast(`Asset registered: "${name}"`, 'success');
-    logNotification(`Safeguard: Asset registered — "${name}" (${document.getElementById('sgAssetCategory')?.value})`);
+    logNotification(`Safeguard: Asset registered a" "${name}" (${document.getElementById('sgAssetCategory')?.value})`);
     await loadFixedAssets();
     await loadInsuranceAlerts();
     await loadSafeguardStats();
@@ -3467,20 +3564,20 @@ async function loadInsuranceAlerts() {
   try {
     const data = await apiCall('safeguard/insurance-alerts', { method: 'GET' });
     if (!data || data.length === 0) {
-      el.innerHTML = '<div class="sg-alert success"><span>✅</span><span>No insurance policies expiring soon. All active policies are current.</span></div>';
+      el.innerHTML = '<div class="sg-alert success"><span>a...</span><span>No insurance policies expiring soon. All active policies are current.</span></div>';
       return;
     }
     el.innerHTML = data.map(a => {
       const days = parseInt(a.days_until_expiry);
       const cls  = days <= 0 ? 'danger' : days <= 30 ? 'warning' : 'info';
-      const icon = days <= 0 ? '🚨' : days <= 30 ? '⚠️' : 'ℹ️';
+      const icon = days <= 0 ? 'Ys ' : days <= 30 ? 'as i ' : 'a"1i ';
       const msg  = days <= 0
-        ? `EXPIRED ${Math.abs(days)} day(s) ago! Policy: ${a.insurance_policy_no || 'N/A'} — IMMEDIATE renewal required.`
-        : `Expires in ${days} day(s) (${new Date(a.insurance_expiry_date).toLocaleDateString()}) — Policy: ${a.insurance_policy_no || 'N/A'}. Provider: ${a.insurance_provider || 'N/A'}.`;
+        ? `EXPIRED ${Math.abs(days)} day(s) ago! Policy: ${a.insurance_policy_no || 'N/A'} a" IMMEDIATE renewal required.`
+        : `Expires in ${days} day(s) (${new Date(a.insurance_expiry_date).toLocaleDateString()}) a" Policy: ${a.insurance_policy_no || 'N/A'}. Provider: ${a.insurance_provider || 'N/A'}.`;
       return `<div class="sg-alert ${cls}"><span>${icon}</span><div><strong>${a.asset_name}</strong> (${a.asset_category})<br><span style="font-size:11px;">${msg}</span></div></div>`;
     }).join('');
   } catch (e) {
-    el.innerHTML = `<div class="sg-alert danger"><span>⚠️</span><span>Failed to load insurance alerts: ${e.message}</span></div>`;
+    el.innerHTML = `<div class="sg-alert danger"><span>as i </span><span>Failed to load insurance alerts: ${e.message}</span></div>`;
   }
 }
 
@@ -3593,10 +3690,10 @@ function renderAnalyticsCharts() {
     const pending = Array.isArray(pendingMembers) ? pendingMembers.length : 0;
     const approved = Array.isArray(membersArray) ? membersArray.length : 0;
     const denied = Array.isArray(deniedMembers) ? deniedMembers.length : 0;
-    
+
     const ctx = canvas.getContext('2d');
     if (adminChartInstance) adminChartInstance.destroy();
-    
+
     adminChartInstance = new Chart(ctx, {
         type: 'bar',
         data: {
@@ -3674,8 +3771,8 @@ async function loadAuthorizationQueue() {
             : '<span style="color:#555; font-size:12px;">None</span>';
           const actionBtns = isPending
             ? `<div style="display:flex; gap:5px;">
-                 <button class="action-btn" style="padding:4px 8px; font-size:11px; background:#4caf50;" onclick="reconcileContribution(${c.id},'approve')">?</button>
-                 <button class="btn-del"    style="padding:4px 8px; font-size:11px;" onclick="reconcileContribution(${c.id},'reject')">?</button>
+                 <button class="action-btn" style="padding:4px 8px; font-size:11px; background:#4caf50;" onclick="reconcileContribution(${c.id},'approve')">Approve</button>
+                 <button class="btn-del"    style="padding:4px 8px; font-size:11px;" onclick="reconcileContribution(${c.id},'reject')">Reject</button>
                </div>`
             : `<span style="font-size:11px; color:${statusColor};">${c.status}</span>`;
 
@@ -3720,11 +3817,11 @@ async function loadAuthorizationQueue() {
           const statusColor = e.status === 'Authorized' ? '#4caf50' : e.status === 'Rejected' ? '#f44336' : '#fbbf24';
           const receiptLink = e.receipt_url
             ? `<a href="${e.receipt_url}" target="_blank" style="color:#00e0ff; font-size:12px;">View</a>`
-            : '<span style="color:#555;">�</span>';
+            : '<span style="color:#555;">None</span>';
           const actionBtns = isPending
             ? `<div style="display:flex; gap:5px;">
-                 <button class="action-btn" style="padding:4px 8px; font-size:11px; background:#4caf50;" onclick="authorizeExpense(${e.id},'approve')">?</button>
-                 <button class="btn-del"    style="padding:4px 8px; font-size:11px;" onclick="authorizeExpense(${e.id},'reject')">?</button>
+                 <button class="action-btn" style="padding:4px 8px; font-size:11px; background:#4caf50;" onclick="authorizeExpense(${e.id},'approve')">Approve</button>
+                 <button class="btn-del"    style="padding:4px 8px; font-size:11px;" onclick="authorizeExpense(${e.id},'reject')">Reject</button>
                </div>`
             : `<span style="font-size:11px; color:${statusColor};">${e.status}</span>`;
 
@@ -3775,9 +3872,9 @@ async function authorizeExpense(id, action) {
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 //  SESSION TIMEOUT (5 MINUTES INACTIVITY)
-// ═══════════════════════════════════════════════════════════════════════════
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 (function() {
     let inactivityTimer;
     const TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
@@ -3788,10 +3885,9 @@ async function authorizeExpense(id, action) {
     }
 
     function logoutDueToInactivity() {
-        alert("Session expired due to inactivity. You will be logged out securely.");
-        localStorage.clear();
-        sessionStorage.clear();
-        window.location.href = 'login.html';
+        sessionStorage.setItem('homeSessionTimedOut', 'true');
+        if (typeof applyBlurState === 'function') applyBlurState(true);
+        alert("Session expired due to inactivity. The admin console has been locked.");
     }
 
     // Use addEventListener to avoid overwriting existing handlers
@@ -3801,4 +3897,177 @@ async function authorizeExpense(id, action) {
     document.addEventListener('click', resetTimer);
     document.addEventListener('scroll', resetTimer);
 })();
+
+
+//
+//  ADMIN ACCOUNT WIDGET
+//
+
+function toggleAdminDropdown() {
+  const dd = document.getElementById('adminAccountDropdown');
+  if (!dd) return;
+  dd.style.display = dd.style.display === 'block' ? 'none' : 'block';
+}
+
+
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
+//  MEETING MINUTES REGISTRY
+// a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
+
+let allMinuteRecords = [];
+
+async function saveMinuteRecord() {
+  const title     = (document.getElementById('minuteTitle')?.value || '').trim();
+  const date      = (document.getElementById('minuteDate')?.value || '').trim();
+  const venue     = (document.getElementById('minuteVenue')?.value || '').trim();
+  const chair     = (document.getElementById('minuteChair')?.value || '').trim();
+  const attendees = (document.getElementById('minuteAttendees')?.value || '').trim();
+  const agenda    = (document.getElementById('minuteAgenda')?.value || '').trim();
+  const body      = (document.getElementById('minuteBody')?.value || '').trim();
+  const nextDate  = (document.getElementById('minuteNextDate')?.value || '').trim();
+  const secretary = (document.getElementById('minuteSecretary')?.value || '').trim();
+
+  if (!title || !date || !body) {
+    alert('Please fill in at minimum: Meeting Title, Date, and Minutes/Notes.');
+    return;
+  }
+
+  try {
+    await apiCall('minutes/save', {
+      method: 'POST',
+      body: JSON.stringify({ title, date, venue, chair, attendees, agenda, body, next_meeting_date: nextDate, secretary })
+    });
+
+    ['minuteTitle','minuteDate','minuteVenue','minuteChair','minuteAttendees',
+     'minuteAgenda','minuteBody','minuteNextDate','minuteSecretary'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.value = '';
+    });
+
+    alert('Meeting minutes saved successfully!');
+    loadMinuteRegistry();
+  } catch (err) {
+    console.error('[saveMinuteRecord]', err);
+    alert('Failed to save minutes: ' + (err.message || 'Unknown error'));
+  }
+}
+
+async function loadMinuteRegistry() {
+  const container = document.getElementById('minuteRegistryList');
+  if (!container) return;
+  container.innerHTML = '<div style="opacity:0.6; font-style:italic; padding:12px;">Loading minutes registry...</div>';
+
+  try {
+    const data = await apiCall('minutes/list', { method: 'GET' });
+    allMinuteRecords = Array.isArray(data) ? data : (Array.isArray(data && data.data) ? data.data : []);
+    renderMinuteCards(allMinuteRecords);
+  } catch (err) {
+    console.error('[loadMinuteRegistry]', err);
+    container.innerHTML = '<div style="color:#ff9800; padding:12px;">Failed to load: ' + err.message + '</div>';
+  }
+}
+
+function renderMinuteCards(records) {
+  const container = document.getElementById('minuteRegistryList');
+  if (!container) return;
+  if (!records.length) {
+    container.innerHTML = '<div style="opacity:0.6; font-style:italic; padding:12px;">No meeting minutes recorded yet.</div>';
+    return;
+  }
+  container.innerHTML = records.map(function(r) {
+    return '<div style="background:rgba(0,0,0,0.3); border-radius:10px; padding:14px; margin-bottom:12px; border:1px solid rgba(0,224,255,0.12);">' +
+      '<div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px;">' +
+        '<div>' +
+          '<div style="font-size:15px; font-weight:700; color:#00e0ff;">Minutes: ' + (r.title || 'Untitled') + '</div>' +
+          '<div style="font-size:12px; opacity:0.65; margin-top:2px;">Date: ' + (r.date || '-') + ' | Venue: ' + (r.venue || '-') + ' | Chair: ' + (r.chair || '-') + '</div>' +
+          '<div style="font-size:12px; opacity:0.65;">Secretary: ' + (r.secretary || '-') + ' | Next: ' + (r.next_meeting_date || '-') + '</div>' +
+        '</div>' +
+        '<div style="display:flex; gap:6px;">' +
+          '<button class="action-btn" style="font-size:11px; padding:5px 10px; background:#0077ff;" onclick="viewMinuteDetail(' + r.id + ')">View</button>' +
+          '<button class="btn-del" style="font-size:11px; padding:5px 10px;" onclick="deleteMinuteRecord(' + r.id + ')">Delete</button>' +
+        '</div>' +
+      '</div>' +
+      '<div style="margin-top:8px; font-size:12px; color:#81c784;"><strong>Attendees:</strong> ' + (r.attendees || '-') + '</div>' +
+      '<details style="margin-top:8px;">' +
+        '<summary style="cursor:pointer; font-size:12px; color:#00e0ff; opacity:0.8;">View Agenda & Minutes</summary>' +
+        '<div style="margin-top:8px; font-size:13px; background:rgba(255,255,255,0.04); padding:10px; border-radius:6px; white-space:pre-wrap; line-height:1.6;">' +
+          'AGENDA:\n' + (r.agenda || '-') + '\n\nMINUTES:\n' + (r.body || '-') +
+        '</div>' +
+      '</details>' +
+    '</div>';
+  }).join('');
+}
+
+function filterMinuteRegistry() {
+  const q = ((document.getElementById('minuteSearchInput') && document.getElementById('minuteSearchInput').value) || '').toLowerCase().trim();
+  if (!q) { renderMinuteCards(allMinuteRecords); return; }
+  const filtered = allMinuteRecords.filter(function(r) {
+    return (r.title || '').toLowerCase().indexOf(q) > -1 ||
+           (r.date  || '').toLowerCase().indexOf(q) > -1 ||
+           (r.venue || '').toLowerCase().indexOf(q) > -1 ||
+           (r.chair || '').toLowerCase().indexOf(q) > -1;
+  });
+  renderMinuteCards(filtered);
+}
+
+function viewMinuteDetail(id) {
+  const r = allMinuteRecords.find(function(m) { return m.id === id; });
+  if (!r) return;
+  const now = new Date().toLocaleDateString('en-KE', { day:'2-digit', month:'long', year:'numeric' });
+  const win = window.open('', '_blank', 'width=780,height=700,scrollbars=yes');
+  win.document.write('<!DOCTYPE html><html><head><title>Meeting Minutes</title><style>body{font-family:Segoe UI,sans-serif;padding:40px;color:#111;max-width:740px;margin:auto;}h1{font-size:20px;border-bottom:2px solid #009688;padding-bottom:8px;}.meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:13px;margin:16px 0;background:#f5f5f5;padding:12px;border-radius:6px;}h2{font-size:14px;text-transform:uppercase;color:#009688;border-bottom:1px solid #ddd;padding-bottom:4px;}pre{white-space:pre-wrap;font-family:inherit;font-size:13px;line-height:1.7;}@media print{button{display:none;}}</style></head><body>');
+  win.document.write('<h1>ELDORET CHAMA TABLE-BANKING</h1>');
+  win.document.write('<h1>' + (r.title || 'Meeting Minutes') + '</h1>');
+  win.document.write('<div class="meta">');
+  win.document.write('<div><strong>Date:</strong> ' + (r.date || '-') + '</div>');
+  win.document.write('<div><strong>Venue:</strong> ' + (r.venue || '-') + '</div>');
+  win.document.write('<div><strong>Chairperson:</strong> ' + (r.chair || '-') + '</div>');
+  win.document.write('<div><strong>Secretary:</strong> ' + (r.secretary || '-') + '</div>');
+  win.document.write('<div><strong>Next Meeting:</strong> ' + (r.next_meeting_date || '-') + '</div>');
+  win.document.write('</div>');
+  win.document.write('<h2>Members Present</h2><pre>' + (r.attendees || '-') + '</pre>');
+  win.document.write('<h2>Agenda</h2><pre>' + (r.agenda || '-') + '</pre>');
+  win.document.write('<h2>Minutes / Discussion Notes</h2><pre>' + (r.body || '-') + '</pre>');
+  win.document.write('<br><button onclick="window.print()" style="background:#009688;color:#fff;border:none;padding:10px 24px;border-radius:6px;cursor:pointer;font-size:14px;">Print / Save as PDF</button>');
+  win.document.write('</body></html>');
+  win.document.close();
+}
+
+async function deleteMinuteRecord(id) {
+  if (!confirm('Are you sure you want to permanently delete this minute record?')) return;
+  try {
+    await apiCall('minutes/delete/' + id, { method: 'DELETE' });
+    loadMinuteRegistry();
+  } catch (err) {
+    alert('Delete failed: ' + (err.message || 'Unknown error'));
+  }
+}
+
+function downloadMinutesReport() {
+  if (!allMinuteRecords.length) {
+    alert('No minutes to compile. Load the registry first.');
+    return;
+  }
+  const now = new Date().toLocaleDateString('en-KE', { day:'2-digit', month:'long', year:'numeric' });
+  const win = window.open('', '_blank', 'width=820,height=750,scrollbars=yes');
+  win.document.write('<!DOCTYPE html><html><head><title>Minutes Compilation</title><style>body{font-family:Segoe UI,sans-serif;padding:40px;color:#111;max-width:760px;margin:auto;}pre{white-space:pre-wrap;font-family:inherit;font-size:13px;line-height:1.7;}@media print{.no-print{display:none;}}</style></head><body>');
+  win.document.write('<div style="text-align:center;border-bottom:3px double #009688;margin-bottom:24px;padding-bottom:12px;"><h1>ELDORET CHAMA TABLE-BANKING</h1><div>Complete Meeting Minutes Registry - Compiled ' + now + '</div><div style="font-size:12px;color:#999;">Total Records: ' + allMinuteRecords.length + '</div></div>');
+  allMinuteRecords.forEach(function(r, i) {
+    if (i > 0) win.document.write('<hr style="margin:24px 0;">');
+    win.document.write('<h2>' + (i+1) + '. ' + (r.title || 'Meeting') + '</h2>');
+    win.document.write('<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:13px;background:#f5f5f5;padding:10px;border-radius:6px;margin-bottom:12px;">');
+    win.document.write('<div><strong>Date:</strong> ' + (r.date || '-') + '</div>');
+    win.document.write('<div><strong>Venue:</strong> ' + (r.venue || '-') + '</div>');
+    win.document.write('<div><strong>Chairperson:</strong> ' + (r.chair || '-') + '</div>');
+    win.document.write('<div><strong>Secretary:</strong> ' + (r.secretary || '-') + '</div>');
+    win.document.write('<div><strong>Next Meeting:</strong> ' + (r.next_meeting_date || '-') + '</div>');
+    win.document.write('</div>');
+    win.document.write('<p><strong>Members Present:</strong><br>' + (r.attendees || '-').replace(/,/g, '<br>') + '</p>');
+    win.document.write('<p><strong>Agenda:</strong></p><pre>' + (r.agenda || '-') + '</pre>');
+    win.document.write('<p><strong>Minutes / Notes:</strong></p><pre>' + (r.body || '-') + '</pre>');
+  });
+  win.document.write('<br><div class="no-print"><button onclick="window.print()" style="background:#009688;color:#fff;border:none;padding:10px 24px;border-radius:6px;cursor:pointer;font-size:14px;">Print / Save as PDF</button></div>');
+  win.document.write('</body></html>');
+  win.document.close();
+}
 

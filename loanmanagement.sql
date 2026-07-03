@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS `admins` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- =========================
--- Members (pending queue — Sequelize model)
+-- Members (pending queue - Sequelize model)
 -- =========================
 CREATE TABLE IF NOT EXISTS `members` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS `members` (
   `loanTaken` TINYINT(1) NOT NULL DEFAULT 0,
   `loanPaid` TINYINT(1) NOT NULL DEFAULT 0,
   `loanUnpaid` TINYINT(1) NOT NULL DEFAULT 1,
+  `transaction_pin` VARCHAR(255) NULL,
+  `security_pin` VARCHAR(10) NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_members_status` (`status`),
@@ -57,33 +59,30 @@ CREATE TABLE IF NOT EXISTS `approved_members` (
   `admin_phone` VARCHAR(50) DEFAULT NULL,
   `admin_email` VARCHAR(150) DEFAULT NULL,
   `admin_name` VARCHAR(100) DEFAULT NULL,
+  `security_pin` VARCHAR(10) NULL,
   `verified_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_approved_email` (`email`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- =========================
--- Deleted Members Archive
+-- Deleted Members Recovery
 -- =========================
-DROP TABLE IF EXISTS `deleted_members`;
 CREATE TABLE IF NOT EXISTS `deleted_members` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  `original_member_id` INT DEFAULT NULL,
+  `original_id` INT UNSIGNED NOT NULL,
   `full_name` VARCHAR(100) NOT NULL,
   `email` VARCHAR(150) NOT NULL,
   `phone` VARCHAR(50) NOT NULL DEFAULT '',
-  `password` VARCHAR(255) DEFAULT NULL,
-  `status` VARCHAR(50) DEFAULT 'approved',
-  `approved` TINYINT(1) NOT NULL DEFAULT 0,
+  `password` VARCHAR(255) NOT NULL,
+  `transaction_pin` VARCHAR(255) NULL,
+  `security_pin` VARCHAR(10) NULL,
   `loanAmount` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
   `savingsAmount` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
-  `admin_id` VARCHAR(50) DEFAULT NULL,
-  `admin_phone` VARCHAR(50) DEFAULT NULL,
-  `admin_email` VARCHAR(150) DEFAULT NULL,
-  `admin_name` VARCHAR(100) DEFAULT NULL,
-  `deleted_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `deleted_by` VARCHAR(100) DEFAULT 'admin',
+  `deleted_by` VARCHAR(100) NOT NULL DEFAULT 'admin',
+  `deleted_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  KEY `idx_deleted_members_original` (`original_id`),
   KEY `idx_deleted_members_email` (`email`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -141,6 +140,52 @@ CREATE TABLE IF NOT EXISTS `repayments` (
   PRIMARY KEY (`id`),
   KEY `idx_repayments_loan_id` (`loan_id`),
   KEY `idx_repayments_member_id` (`member_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- =========================
+-- Transaction Verifications
+-- =========================
+CREATE TABLE IF NOT EXISTS `transaction_verifications` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `member_id` INT UNSIGNED NOT NULL,
+  `member_name` VARCHAR(150) NOT NULL,
+  `email` VARCHAR(150) NOT NULL DEFAULT '',
+  `phone` VARCHAR(50) NOT NULL DEFAULT '',
+  `security_pin` VARCHAR(10) NOT NULL DEFAULT '',
+  `transaction_type` ENUM('loan_request','loan_assignment','repayment') NOT NULL DEFAULT 'loan_request',
+  `amount` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+  `duration` INT UNSIGNED DEFAULT 0,
+  `interest_rate` DECIMAL(8,2) DEFAULT 0.00,
+  `extra_data` JSON DEFAULT NULL,
+  `status` ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `resolved_at` TIMESTAMP NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_verifications_status` (`status`),
+  KEY `idx_verifications_member` (`member_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- =========================
+-- App Settings
+-- =========================
+CREATE TABLE IF NOT EXISTS `app_settings` (
+  `id` INT AUTO_INCREMENT PRIMARY KEY,
+  `setting_key` VARCHAR(100) NOT NULL UNIQUE,
+  `setting_value` MEDIUMTEXT NOT NULL,
+  `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- =========================
+-- Meeting Minutes Registry
+-- =========================
+CREATE TABLE IF NOT EXISTS `meeting_minutes` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `title` VARCHAR(255) NOT NULL,
+  `meeting_date` DATE NOT NULL,
+  `attendees` TEXT NOT NULL,
+  `notes` TEXT NOT NULL,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- =========================
@@ -377,11 +422,11 @@ CREATE TABLE IF NOT EXISTS `corporate_performance_logs` (
 -- 6 Tables + 1 View + 1 Trigger
 -- ============================================================
 
--- ─────────────────────────────────────────────────────────────
+--
 -- 1. safeguard_budgets_accounts
 --    Manages budgets, actual accounts, financial statements,
 --    and committee presentation approval states.
--- ─────────────────────────────────────────────────────────────
+--
 CREATE TABLE IF NOT EXISTS `safeguard_budgets_accounts` (
   `id`                     INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `budget_name`            VARCHAR(255) NOT NULL,
@@ -405,11 +450,11 @@ CREATE TABLE IF NOT EXISTS `safeguard_budgets_accounts` (
   KEY `idx_sba_approval` (`committee_approval`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- ─────────────────────────────────────────────────────────────
+--
 -- 2. safeguard_compliance_logs
 --    Logs staff financial notes, regulatory legislation
 --    statuses, and funder conditions checkmarks.
--- ─────────────────────────────────────────────────────────────
+--
 CREATE TABLE IF NOT EXISTS `safeguard_compliance_logs` (
   `id`                     INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `log_type`               ENUM('Staff_Note','Legislation','Funder_Condition','Audit_Check','System_Control') NOT NULL,
@@ -430,11 +475,11 @@ CREATE TABLE IF NOT EXISTS `safeguard_compliance_logs` (
   KEY `idx_scl_severity` (`severity`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- ─────────────────────────────────────────────────────────────
+--
 -- 3. safeguard_funding_sources
 --    Tracks grants, fundraising initiatives, sales revenue,
 --    and usage constraints.
--- ─────────────────────────────────────────────────────────────
+--
 CREATE TABLE IF NOT EXISTS `safeguard_funding_sources` (
   `id`                     INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `source_name`            VARCHAR(255) NOT NULL,
@@ -459,12 +504,12 @@ CREATE TABLE IF NOT EXISTS `safeguard_funding_sources` (
   KEY `idx_sfs_dates` (`start_date`, `end_date`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- ─────────────────────────────────────────────────────────────
+--
 -- 4. safeguard_financial_forecasts
 --    Stores dynamic variables for operational planning,
 --    strategic impact evaluations, reserves targets,
 --    and investment policies.
--- ─────────────────────────────────────────────────────────────
+--
 CREATE TABLE IF NOT EXISTS `safeguard_financial_forecasts` (
   `id`                     INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `forecast_name`          VARCHAR(255) NOT NULL,
@@ -489,11 +534,11 @@ CREATE TABLE IF NOT EXISTS `safeguard_financial_forecasts` (
   KEY `idx_sff_risk` (`risk_factor`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- ─────────────────────────────────────────────────────────────
+--
 -- 5. safeguard_bank_ledgers
 --    Manages linked bank accounts, payments, lodgements,
 --    petty cash distribution, and transaction accountability.
--- ─────────────────────────────────────────────────────────────
+--
 CREATE TABLE IF NOT EXISTS `safeguard_bank_ledgers` (
   `id`                     INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `account_name`           VARCHAR(200) NOT NULL,
@@ -520,11 +565,11 @@ CREATE TABLE IF NOT EXISTS `safeguard_bank_ledgers` (
   KEY `idx_sbl_handler` (`handled_by`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- ─────────────────────────────────────────────────────────────
+--
 -- 6. safeguard_fixed_assets_insurance
 --    Tracks asset logs, stock numbers, valuations,
 --    depreciation scales, and active insurance policies.
--- ─────────────────────────────────────────────────────────────
+--
 CREATE TABLE IF NOT EXISTS `safeguard_fixed_assets_insurance` (
   `id`                     INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `asset_name`             VARCHAR(255) NOT NULL,
@@ -555,12 +600,12 @@ CREATE TABLE IF NOT EXISTS `safeguard_fixed_assets_insurance` (
   KEY `idx_sfai_ins_expiry` (`insurance_expiry_date`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- ─────────────────────────────────────────────────────────────
+--
 -- DYNAMIC REVISED FORECASTS VIEW
 -- Automatically computes revised financial forecasts by
 -- evaluating actual_spend against initial allocated_budget.
 -- Usage: SELECT * FROM v_safeguard_revised_forecasts;
--- ─────────────────────────────────────────────────────────────
+--
 CREATE OR REPLACE VIEW `v_safeguard_revised_forecasts` AS
 SELECT
   `id`,
@@ -593,13 +638,13 @@ SELECT
   `updated_at`
 FROM `safeguard_financial_forecasts`;
 
--- ─────────────────────────────────────────────────────────────
+--
 -- AUTOMATED ACCOUNTABILITY TRIGGER
 -- Monitors transaction insertions on safeguard_bank_ledgers.
 -- If a user handles money but leaves receipt_reference or
 -- supporting_doc_ref empty, auto-flags with
 -- requires_audit_review = TRUE and generates reason.
--- ─────────────────────────────────────────────────────────────
+--
 DELIMITER $$
 
 CREATE TRIGGER `trg_bank_ledger_audit_flag`

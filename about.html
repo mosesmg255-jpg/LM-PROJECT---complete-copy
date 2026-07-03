@@ -4,8 +4,8 @@
   <script src="utils/security.js"></script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>About Us – Community Connect Group</title>
-  <meta name="description" content="Learn more about the Community Connect Group — our mission, vision, and history." />
+  <title>About Us - Community Connect Group</title>
+  <meta name="description" content="Learn more about the Community Connect Group - our mission, vision, and history." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800;900&family=Great+Vibes&display=swap" rel="stylesheet" />
@@ -53,6 +53,14 @@
     }
     .nav-links li a:hover { color: #fff; background: rgba(255,255,255,0.10); }
     .nav-links li a.active { background: #F28C00; color: #fff; }
+    .nav-search {
+      display: flex; align-items: center; gap: 8px;
+      background: rgba(255,255,255,0.09); border: 1px solid rgba(255,255,255,0.18);
+      border-radius: 999px; padding: 5px 16px; flex-shrink: 0;
+    }
+    .nav-search svg { width: 13px; height: 13px; stroke: rgba(255,255,255,0.50); }
+    .nav-search input { background: transparent; border: none; outline: none; color: #fff; font-size: 0.68rem; font-family: inherit; width: 110px; }
+    .nav-search input::placeholder { color: rgba(255,255,255,0.35); }
 
     /* PAGE CONTENT */
     .page-wrapper {
@@ -108,7 +116,7 @@
     }
     .back-btn:hover { background: #E07800; transform: translateY(-2px); box-shadow: 0 8px 28px rgba(242,140,0,0.55); }
 
-    @media(max-width:700px){ .page-wrapper { padding: 80px 22px 40px; } .cards-grid { grid-template-columns:1fr; } }
+    @media(max-width:700px){ .page-wrapper { padding: 80px 22px 40px; } .cards-grid { grid-template-columns:1fr; } .nav-search{display:none;} }
   </style>
 </head>
 <body>
@@ -132,6 +140,12 @@
     <li><a href="contactus.html" id="nav-contact">Contact Us</a></li>
     <li><a href="faq.html" id="nav-faq">FAQ</a></li>
   </ul>
+  <div class="nav-search" role="search">
+    <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+    </svg>
+    <input type="text" placeholder="Search..." aria-label="Search" />
+  </div>
 </nav>
 
 <main class="page-wrapper">
@@ -141,36 +155,36 @@
   <div class="divider"></div>
 
   <p class="page-desc">
-    The Community Connect Group was founded on the belief that when people come together — regardless
-    of background, age, or fitness level — extraordinary things happen. We are a registered community
+    The Community Connect Group was founded on the belief that when people come together - regardless
+    of background, age, or fitness level - extraordinary things happen. We are a registered community
     organisation dedicated to fostering personal growth, financial wellness, and lasting social bonds
     among our members and the wider community.
   </p>
 
   <div class="cards-grid">
     <div class="card">
-      <div class="card-icon">🎯</div>
+      <div class="card-icon"></div>
       <h3>Our Mission</h3>
       <p>To build a strong, inclusive community where every member feels valued, supported, and empowered to achieve their personal and financial goals.</p>
     </div>
     <div class="card">
-      <div class="card-icon">🔭</div>
+      <div class="card-icon"></div>
       <h3>Our Vision</h3>
       <p>A thriving community where mutual support, shared savings, and collective wellness create lasting positive change for all members and their families.</p>
     </div>
     <div class="card">
-      <div class="card-icon">💎</div>
+      <div class="card-icon"></div>
       <h3>Our Values</h3>
-      <p>Integrity, inclusivity, accountability, and compassion guide every decision we make — from organising events to managing our community savings pool.</p>
+      <p>Integrity, inclusivity, accountability, and compassion guide every decision we make - from organising events to managing our community savings pool.</p>
     </div>
     <div class="card">
-      <div class="card-icon">📅</div>
+      <div class="card-icon"></div>
       <h3>Founded</h3>
       <p>Established in 2018, we have grown from a small circle of neighbours into a vibrant organisation with over 200 active members across the region.</p>
     </div>
   </div>
 
-  <a href="laddingpage.html" class="back-btn">← Back to Home</a>
+  <a href="laddingpage.html" class="back-btn"><- Back to Home</a>
 </main>
 </body>
 </html>
