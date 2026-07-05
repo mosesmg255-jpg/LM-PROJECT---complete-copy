@@ -1826,7 +1826,10 @@
          try {
              const res = await fetch('/api/settings/blur', {
                  method: 'POST',
-                 headers: { 'Content-Type': 'application/json' },
+                 headers: {
+                     'Content-Type': 'application/json',
+                     'Authorization': 'Bearer ' + ((JSON.parse(sessionStorage.getItem('adminSession') || '{}') || {}).token || '')
+                 },
                  body: JSON.stringify({ password: pass, blurEnabled: newState })
              });
              const data = await res.json();

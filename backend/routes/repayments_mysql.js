@@ -1,11 +1,35 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const { Repayment, Loan, Member, sequelize } = require('../models');
+const { requireAdmin, getFallbackAdminId } = require('../adminContext');
 
 const router = express.Router();
 
 function ok(res, data) { return res.json({ status: 'success', message: 'OK', data }); }
 function fail(res, code, message) { return res.status(code).json({ status: 'fail', message }); }
+
+(async () => {
+  const statements = [
+    `ALTER TABLE repayments ADD COLUMN admin_id VARCHAR(50) DEFAULT NULL`,
+    `ALTER TABLE repayments ADD INDEX idx_repayments_admin (admin_id)`
+  ];
+  for (const statement of statements) {
+    try { await sequelize.query(statement); } catch (_) {}
+  }
+  try {
+    const fallbackAdminId = await getFallbackAdminId(sequelize);
+    if (fallbackAdminId) {
+      await sequelize.query(
+        `UPDATE repayments r
+         LEFT JOIN loans l ON l.id = r.loan_id
+         LEFT JOIN approved_members m ON m.id = r.member_id
+         SET r.admin_id = COALESCE(l.admin_id, m.admin_id, :fallbackAdminId)
+         WHERE r.admin_id IS NULL OR r.admin_id = ''`,
+        { replacements: { fallbackAdminId } }
+      );
+    }
+  } catch (_) {}
+})();
 
 // POST /api/repayments/create
 router.post('/create', async (req, res) => {
@@ -42,6 +66,7 @@ router.post('/create', async (req, res) => {
     const repayment = await Repayment.create({
       loan_id: Number(loan_id),
       member_id: Number(member_id),
+      admin_id: loan.admin_id || null,
       member_name: loan.borrower_name,
       amount: Number(amount),
       payment_method: payment_method ? String(payment_method) : ''
@@ -68,17 +93,52 @@ router.post('/create', async (req, res) => {
   }
 });
 
+// GET /api/repayments/member/:memberId
+// Member-safe read path used by member.html. Ownership is resolved from approved_members.
+router.get('/member/:memberId', async (req, res) => {
+  try {
+    const memberId = Number(req.params.memberId);
+    if (!memberId) return fail(res, 400, 'Invalid member id');
+
+    const owners = await sequelize.query(
+      `SELECT admin_id FROM approved_members WHERE id = :memberId LIMIT 1`,
+      { type: sequelize.QueryTypes.SELECT, replacements: { memberId } }
+    );
+    if (!owners.length || !owners[0].admin_id) return fail(res, 404, 'Approved member not found');
+
+    const repayments = await Repayment.findAll({
+      where: { member_id: memberId, admin_id: String(owners[0].admin_id) },
+      order: [['created_at', 'DESC']]
+    });
+    return ok(res, repayments.map(r => ({
+      id: String(r.id),
+      loan_id: String(r.loan_id),
+      member_id: String(r.member_id),
+      admin_id: r.admin_id || null,
+      member_name: r.member_name,
+      amount: Number(r.amount),
+      payment_method: r.payment_method,
+      created_at: r.created_at
+    })));
+  } catch (e) {
+    console.error('[repayments/member]', e);
+    return fail(res, 500, 'System error fetching member repayments');
+  }
+});
+
 // GET /api/repayments/all
 // Returns repayments joined with loan/member savings data for Repayments Ledger
 router.get('/all', async (req, res) => {
   try {
+    const admin = requireAdmin(req, res);
+    if (!admin) return;
     // Fetch all repayments
-    const repayments = await Repayment.findAll({ order: [['created_at', 'DESC']] });
+    const repayments = await Repayment.findAll({ where: { admin_id: admin.id }, order: [['created_at', 'DESC']] });
 
     // Fetch approved_members balances for policy checks
     const approvedRows = await sequelize.query(
-      `SELECT id, full_name, email, loanAmount, savingsAmount FROM approved_members ORDER BY full_name ASC`,
-      { type: sequelize.QueryTypes.SELECT }
+      `SELECT id, full_name, email, loanAmount, savingsAmount FROM approved_members WHERE admin_id = :adminId ORDER BY full_name ASC`,
+      { type: sequelize.QueryTypes.SELECT, replacements: { adminId: admin.id } }
     );
 
     // Build repayment DTOs
@@ -86,6 +146,7 @@ router.get('/all', async (req, res) => {
       id: String(r.id),
       loan_id: String(r.loan_id),
       member_id: String(r.member_id),
+      admin_id: r.admin_id || null,
       member_name: r.member_name,
       amount: Number(r.amount),
       payment_method: r.payment_method,

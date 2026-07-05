@@ -18,6 +18,7 @@ let WHATSAPP_MESSAGE_CACHE = localStorage.getItem(WHATSAPP_CACHE_KEY) || '';
 let WHATSAPP_FRAME_LOADED = false;
 let WHATSAPP_FRAME_TIMER = null;
 let WHATSAPP_FAIL_TIMER = null;
+let MEMBER_DB_STATE = { loans: [], repayments: [], meetings: [] };
 
 function readStoredArray(key) {
     try {
@@ -157,7 +158,7 @@ document.addEventListener("DOMContentLoaded", () => {
     initializeNavigationEngine();
     synchronizeNotificationStreams();
     evaluateSessionUIModifications();
-    rebuildMetricsDashboard();
+    loadMemberPortalData().then(rebuildMetricsDashboard);
     loadAdminPhoneNumber();
     loadDefaultBrowserShell();
 
@@ -245,6 +246,7 @@ async function refreshStateSync() {
         }
     }
     evaluateSessionUIModifications();
+    await loadMemberPortalData();
     rebuildMetricsDashboard();
 }
 
@@ -674,7 +676,7 @@ function openAuthPortal(e, sectionId) {
  * ==========================================================================
  */
 function postSystemLogToAdmin(msg, category) {
-    let globalLogs = JSON.parse(localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS)) || [];
+    let globalLogs = readStoredArray(STORAGE_KEYS.NOTIFICATIONS);
     globalLogs.push({
         id: 'LOG-' + Date.now(),
         message: msg,
@@ -766,7 +768,7 @@ function synchronizeNotificationStreams() {
     const feed = document.getElementById("memberNotificationFeed");
     if (!feed) return;
 
-    const globalLogs = JSON.parse(localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS)) || [];
+    const globalLogs = readStoredArray(STORAGE_KEYS.NOTIFICATIONS);
     const allowedTypes = ['meeting', 'loan'];
     const filtered = globalLogs.filter(log => allowedTypes.includes(log.type));
 
@@ -869,6 +871,7 @@ async function processLoanApplication(event) {
         postNotificationToChannels(`Loan Application Confirmed: File ${trackingId} for Ksh ${amt.toFixed(2)} is now live.`, 'loan');
         document.getElementById("takeLoanForm").reset();
         
+        await loadMemberPortalData();
         rebuildMetricsDashboard();
         alert("Loan application filed into live database ledger record successfully.");
     } catch (error) {
@@ -931,6 +934,7 @@ async function processLoanSettlement(event) {
         postNotificationToChannels(`Remittance Confirmed: Installment of Ksh ${payVal} applied via ${method} onto file ${targetId}.`, 'loan');
         document.getElementById("payLoanForm").reset();
         
+        await loadMemberPortalData();
         rebuildMetricsDashboard();
         alert("Repayment processing approved and stored inside system ledger.");
     } catch (error) {
@@ -974,7 +978,7 @@ function triggerLeaveGroup() {
 }
 
 function postNotificationToChannels(msg, type) {
-    let globalLogs = JSON.parse(localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS)) || [];
+    let globalLogs = readStoredArray(STORAGE_KEYS.NOTIFICATIONS);
     globalLogs.push({
         id: 'SYS-' + Date.now(),
         message: msg,
@@ -1331,6 +1335,58 @@ function setAITyping(isTyping) {
     banner.textContent = isTyping ? 'Assistant is typing...' : 'Ready to assist.';
 }
 
+async function loadMemberPortalData() {
+    if (!CURRENT_SESSION || !CURRENT_SESSION.id || !isApprovedMemberSession(CURRENT_SESSION)) {
+        MEMBER_DB_STATE = { loans: [], repayments: [], meetings: [] };
+        return MEMBER_DB_STATE;
+    }
+
+    const memberId = encodeURIComponent(CURRENT_SESSION.id);
+    const next = { loans: [], repayments: [], meetings: [] };
+    try {
+        next.loans = await apiRequest('loans/member/' + memberId, { method: 'GET' });
+    } catch (error) {
+        console.warn('[loadMemberPortalData] loans fallback:', error.message || error);
+    }
+    try {
+        next.repayments = await apiRequest('repayments/member/' + memberId, { method: 'GET' });
+    } catch (error) {
+        console.warn('[loadMemberPortalData] repayments fallback:', error.message || error);
+    }
+    try {
+        next.meetings = await apiRequest('automation/meetings/member/' + memberId, { method: 'GET' });
+    } catch (error) {
+        console.warn('[loadMemberPortalData] meetings fallback:', error.message || error);
+    }
+    MEMBER_DB_STATE = next;
+    return MEMBER_DB_STATE;
+}
+
+function memberLoanViewModel(loan) {
+    return {
+        id: loan.id ? 'LNK-' + loan.id : loan.local_id,
+        db_id: loan.id || loan.db_id,
+        memberId: String(loan.borrower_id || loan.memberId || CURRENT_SESSION?.id || ''),
+        borrower_name: loan.borrower_name || CURRENT_SESSION?.full_name || CURRENT_SESSION?.name || 'Member',
+        amount: Number(loan.amount || 0),
+        duration: loan.duration || 0,
+        status: loan.status || 'Active',
+        timestamp: loan.timestamp ? new Date(loan.timestamp).toLocaleDateString() : new Date().toLocaleDateString()
+    };
+}
+
+function renderMemberMeetings() {
+    const meetingsList = document.getElementById('meetingsList') || document.getElementById('memberMeetingsList');
+    if (!meetingsList) return;
+    const meetings = MEMBER_DB_STATE.meetings || [];
+    meetingsList.innerHTML = meetings.length ? meetings.map(m => `
+        <div class="notification-item meeting">
+            <p><i class="fas fa-calendar-alt text-purple"></i> <strong>${m.title}</strong></p>
+            <span class="notification-time">${m.meeting_date || ''} ${m.meeting_time || ''} - ${m.location || m.platform || 'Meeting'}</span>
+        </div>
+    `).join('') : '<p class="text-muted" style="text-align:center; padding:12px;">No meetings scheduled by your administrator yet.</p>';
+}
+
 /**
  * ==========================================================================
  * DYNAMIC METRICS REBUILDER & LEDGER COMPILER
@@ -1338,8 +1394,10 @@ function setAITyping(isTyping) {
  */
 function rebuildMetricsDashboard() {
     const pool = JSON.parse(localStorage.getItem(STORAGE_KEYS.MEMBERS_POOL)) || [];
-    const ledger = JSON.parse(localStorage.getItem('loans')) || [];
-    const repaymentsList = JSON.parse(localStorage.getItem('repayments')) || [];
+    const cachedLedger = readStoredArray('loans');
+    const cachedRepayments = readStoredArray('repayments');
+    const ledger = (MEMBER_DB_STATE.loans && MEMBER_DB_STATE.loans.length) ? MEMBER_DB_STATE.loans.map(memberLoanViewModel) : cachedLedger;
+    const repaymentsList = (MEMBER_DB_STATE.repayments && MEMBER_DB_STATE.repayments.length) ? MEMBER_DB_STATE.repayments : cachedRepayments;
     
     const totalMembersEl = document.getElementById("tileTotalMembers");
     if (totalMembersEl) totalMembersEl.innerText = pool.length;
@@ -1357,8 +1415,8 @@ function rebuildMetricsDashboard() {
 
         // Sum repayments matched against this member's full name to present live totals
         const myRepaymentsSum = repaymentsList
-            .filter(r => r.member_name === (CURRENT_SESSION.full_name || CURRENT_SESSION.name))
-            .reduce((sum, r) => sum + parseFloat(r.amount), 0);
+            .filter(r => String(r.member_id || '') === String(CURRENT_SESSION.id) || r.member_name === (CURRENT_SESSION.full_name || CURRENT_SESSION.name))
+            .reduce((sum, r) => sum + parseFloat(r.amount || 0), 0);
             
         const paidTile = document.getElementById("tileLoansPaid");
         if (paidTile) paidTile.innerText = `Ksh ${myRepaymentsSum.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
@@ -1405,6 +1463,8 @@ function rebuildMetricsDashboard() {
             }
         }
     }
+
+    renderMemberMeetings();
 
     const joinedEl = document.getElementById("tileMeetingsJoined");
     if (joinedEl) joinedEl.innerText = localStorage.getItem('metric_joined_meetings') || '0';

@@ -26,13 +26,19 @@ document.querySelector('form').addEventListener('submit', function(e) {
         if (data.status === 'success') {
             // Stamp admin session so home.html blur gate can verify
             sessionStorage.setItem('adminSession', JSON.stringify({
+                id: data.admin?.id || '',
+                name: data.admin?.full_name || data.admin?.name || '',
+                email: data.admin?.email || '',
+                phone: data.admin?.phone || '',
                 role: 'admin',
                 timestamp: Date.now(),
-                token: data.token || 'admin-verified'
+                token: data.token || ''
             }));
             localStorage.setItem('disableBlurEffect', 'true');
-            alert(data.message);
-            window.location.href = data.redirect; // Safely enters home.html dashboard
+            alert(data.message || 'Successfully logged in. Opening your session...');
+            setTimeout(() => {
+                window.location.href = data.redirect; // Safely enters home.html dashboard
+            }, 350);
         } else {
             alert("Authentication Intercept Error: " + data.message);
             if (data.redirect) {

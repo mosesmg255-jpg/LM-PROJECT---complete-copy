@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { sequelize } = require('../models');
 const bcrypt = require('bcryptjs');
+const { signAdminToken } = require('../adminContext');
 
 (async () => {
     try {
@@ -84,6 +85,31 @@ router.post('/register', async (req, res) => {
             { replacements: { name: adminName, email: adminEmail, phone: phoneNormalized, password: passwordHash } }
         );
 
+        const [newAdminRows] = await sequelize.query(
+            `SELECT id FROM admins WHERE email = :email LIMIT 1`,
+            { replacements: { email: adminEmail } }
+        );
+        const newAdminId = newAdminRows && newAdminRows[0] && newAdminRows[0].id;
+        const [countRows] = await sequelize.query(`SELECT COUNT(*) AS total FROM admins`);
+        const totalAdmins = Number((countRows && countRows[0] && countRows[0].total) || 0);
+        if (totalAdmins === 1 && newAdminId) {
+            const tables = [
+                'members', 'approved_members', 'deleted_members', 'denied_access',
+                'loans', 'repayments', 'contributions', 'expense_claims',
+                'member_savings', 'transaction_verifications', 'system_logs',
+                'meeting_minutes', 'chama_subsidiaries', 'resolution_votes',
+                'automation_admins', 'scheduled_meetings'
+            ];
+            for (const table of tables) {
+                try {
+                    await sequelize.query(
+                        `UPDATE ${table} SET admin_id = :adminId WHERE admin_id IS NULL OR admin_id = ''`,
+                        { replacements: { adminId: String(newAdminId) } }
+                    );
+                } catch (_) {}
+            }
+        }
+
         return res.json({ success: true, redirect: 'login.html' });
     } catch (err) {
         console.error('Registration Error:', err);
@@ -101,7 +127,7 @@ router.post('/login', async (req, res) => {
         }
 
         const [users] = await sequelize.query(
-            `SELECT id, full_name, email, password_hash FROM admins WHERE email = :identifier OR full_name = :identifier LIMIT 1`,
+            `SELECT id, full_name, email, phone, password_hash FROM admins WHERE email = :identifier OR full_name = :identifier LIMIT 1`,
             { replacements: { identifier: loginIdentifier } }
         );
 
@@ -116,8 +142,20 @@ router.post('/login', async (req, res) => {
             return res.json({ status: 'fail', message: 'Invalid email or password.', redirect: 'invalidcredentials.html' });
         }
 
-        // Return success response with redirect path
-        return res.json({ status: 'success', message: 'Login successful.', redirect: 'home.html' });
+        const token = signAdminToken(admin);
+        return res.json({
+            status: 'success',
+            message: 'Successfully logged in. Opening your session...',
+            redirect: 'home.html',
+            token,
+            admin: {
+                id: String(admin.id),
+                full_name: admin.full_name,
+                name: admin.full_name,
+                email: admin.email,
+                phone: admin.phone || ''
+            }
+        });
 
     } catch (err) {
         console.error('Login Error:', err);

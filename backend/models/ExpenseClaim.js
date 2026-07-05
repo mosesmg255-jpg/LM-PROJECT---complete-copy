@@ -10,6 +10,7 @@ module.exports = (sequelize) =>
         primaryKey: true
       },
       member_id: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false, index: true },
+      admin_id: { type: DataTypes.STRING(50), allowNull: true, index: true },
       category: { type: DataTypes.STRING(150), allowNull: false },
       amount: { type: DataTypes.DECIMAL(18, 2), allowNull: false },
       receipt_url: { type: DataTypes.STRING(255), allowNull: false }, // Mandatory

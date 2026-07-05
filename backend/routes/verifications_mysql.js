@@ -1,6 +1,7 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const { Loan, Member, sequelize } = require('../models');
+const { requireAdmin, getFallbackAdminId } = require('../adminContext');
 
 const router = express.Router();
 
@@ -72,6 +73,7 @@ async function ensureTables() {
     CREATE TABLE IF NOT EXISTS transaction_verifications (
       id INT UNSIGNED NOT NULL AUTO_INCREMENT,
       member_id INT UNSIGNED NOT NULL,
+      admin_id VARCHAR(50) DEFAULT NULL,
       member_name VARCHAR(150) NOT NULL,
       email VARCHAR(150) NOT NULL DEFAULT '',
       phone VARCHAR(50) NOT NULL DEFAULT '',
@@ -86,9 +88,25 @@ async function ensureTables() {
       resolved_at TIMESTAMP NULL DEFAULT NULL,
       PRIMARY KEY (id),
       KEY idx_verifications_status (status),
-      KEY idx_verifications_member (member_id)
+      KEY idx_verifications_member (member_id),
+      KEY idx_verifications_admin (admin_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
+
+  try { await sequelize.query(`ALTER TABLE transaction_verifications ADD COLUMN admin_id VARCHAR(50) DEFAULT NULL`); } catch (_) {}
+  try { await sequelize.query(`ALTER TABLE transaction_verifications ADD INDEX idx_verifications_admin (admin_id)`); } catch (_) {}
+  try {
+    const fallbackAdminId = await getFallbackAdminId(sequelize);
+    if (fallbackAdminId) {
+      await sequelize.query(
+        `UPDATE transaction_verifications v
+         LEFT JOIN approved_members m ON m.id = v.member_id
+         SET v.admin_id = COALESCE(m.admin_id, :fallbackAdminId)
+         WHERE v.admin_id IS NULL OR v.admin_id = ''`,
+        { replacements: { fallbackAdminId } }
+      );
+    }
+  } catch (_) {}
 
   await sequelize.query(`
     CREATE TABLE IF NOT EXISTS app_settings (
@@ -132,6 +150,7 @@ function verificationDTO(v) {
   return {
     id: String(v.id),
     member_id: String(v.member_id),
+    admin_id: v.admin_id || null,
     member_name: v.member_name,
     email: v.email,
     phone: v.phone,
@@ -148,13 +167,13 @@ function verificationDTO(v) {
 
 async function getMemberContact(memberId) {
   const [approved] = await sequelize.query(
-    `SELECT id, full_name, email, phone FROM approved_members WHERE id = :id LIMIT 1`,
+    `SELECT id, full_name, email, phone, admin_id FROM approved_members WHERE id = :id LIMIT 1`,
     { replacements: { id: memberId } }
   );
   if (approved.length) return approved[0];
 
   const member = await Member.findByPk(memberId);
-  if (member) return { id: member.id, full_name: member.full_name, email: member.email, phone: member.phone };
+  if (member) return { id: member.id, full_name: member.full_name, email: member.email, phone: member.phone, admin_id: member.admin_id || null };
   return null;
 }
 
@@ -185,6 +204,7 @@ async function verifyMemberPin(memberId, pin) {
 async function finalizeLoan(verification) {
   const loan = await Loan.create({
     borrower_id: Number(verification.member_id),
+    admin_id: verification.admin_id || null,
     borrower_name: verification.member_name,
     amount: Number(verification.amount),
     duration: verification.duration ? Number(verification.duration) : 0,
@@ -193,13 +213,13 @@ async function finalizeLoan(verification) {
   });
 
   await sequelize.query(
-    `UPDATE approved_members SET loanAmount = loanAmount + :amt WHERE id = :id`,
-    { replacements: { amt: Number(verification.amount), id: verification.member_id } }
+    `UPDATE approved_members SET loanAmount = loanAmount + :amt WHERE id = :id AND admin_id = :admin_id`,
+    { replacements: { amt: Number(verification.amount), id: verification.member_id, admin_id: verification.admin_id || '' } }
   );
 
   await sequelize.query(
-    `UPDATE members SET loanAmount = loanAmount + :amt, loanTaken = 1 WHERE id = :id`,
-    { replacements: { amt: Number(verification.amount), id: verification.member_id } }
+    `UPDATE members SET loanAmount = loanAmount + :amt, loanTaken = 1 WHERE id = :id AND admin_id = :admin_id`,
+    { replacements: { amt: Number(verification.amount), id: verification.member_id, admin_id: verification.admin_id || '' } }
   );
 
   return loan;
@@ -226,6 +246,8 @@ router.get('/portal-config', async (req, res) => {
 // POST /api/verifications/portal-config
 router.post('/portal-config', async (req, res) => {
   try {
+    const admin = requireAdmin(req, res);
+    if (!admin) return;
     const merged = await savePortalConfig(req.body || {});
     return ok(res, merged);
   } catch (e) {
@@ -250,13 +272,15 @@ router.post('/create', async (req, res) => {
     if (!pinValid) return fail(res, 403, 'Incorrect Security PIN');
 
     const contact = await getMemberContact(member_id);
+    const adminId = contact?.admin_id || null;
     const [result] = await sequelize.query(
       `INSERT INTO transaction_verifications
-        (member_id, member_name, email, phone, security_pin, transaction_type, amount, duration, interest_rate, extra_data, status)
-       VALUES (:member_id, :member_name, :email, :phone, :security_pin, :transaction_type, :amount, :duration, :interest_rate, :extra_data, 'pending')`,
+        (member_id, admin_id, member_name, email, phone, security_pin, transaction_type, amount, duration, interest_rate, extra_data, status)
+       VALUES (:member_id, :admin_id, :member_name, :email, :phone, :security_pin, :transaction_type, :amount, :duration, :interest_rate, :extra_data, 'pending')`,
       {
         replacements: {
           member_id: Number(member_id),
+          admin_id: adminId,
           member_name: member_name || contact?.full_name || 'Member',
           email: email || contact?.email || '',
           phone: phone || contact?.phone || '',
@@ -285,8 +309,11 @@ router.post('/create', async (req, res) => {
 // GET /api/verifications/pending
 router.get('/pending', async (req, res) => {
   try {
+    const admin = requireAdmin(req, res);
+    if (!admin) return;
     const [rows] = await sequelize.query(
-      `SELECT * FROM transaction_verifications WHERE status = 'pending' ORDER BY created_at ASC`
+      `SELECT * FROM transaction_verifications WHERE status = 'pending' AND admin_id = :adminId ORDER BY created_at ASC`,
+      { replacements: { adminId: admin.id } }
     );
     return ok(res, rows.map(verificationDTO));
   } catch (e) {
@@ -298,12 +325,14 @@ router.get('/pending', async (req, res) => {
 // POST /api/verifications/approve
 router.post('/approve', async (req, res) => {
   try {
+    const admin = requireAdmin(req, res);
+    if (!admin) return;
     const { id } = req.body || {};
     if (!id) return fail(res, 400, 'Missing verification id');
 
     const [rows] = await sequelize.query(
-      `SELECT * FROM transaction_verifications WHERE id = :id AND status = 'pending' LIMIT 1`,
-      { replacements: { id: Number(id) } }
+      `SELECT * FROM transaction_verifications WHERE id = :id AND admin_id = :adminId AND status = 'pending' LIMIT 1`,
+      { replacements: { id: Number(id), adminId: admin.id } }
     );
     if (!rows.length) return fail(res, 404, 'Pending verification not found');
 
@@ -315,8 +344,8 @@ router.post('/approve', async (req, res) => {
     }
 
     await sequelize.query(
-      `UPDATE transaction_verifications SET status = 'approved', resolved_at = NOW() WHERE id = :id`,
-      { replacements: { id: Number(id) } }
+      `UPDATE transaction_verifications SET status = 'approved', resolved_at = NOW() WHERE id = :id AND admin_id = :adminId`,
+      { replacements: { id: Number(id), adminId: admin.id } }
     );
 
     return ok(res, { verification: verificationDTO({ ...verification, status: 'approved' }), loan_id: loan ? String(loan.id) : null });
@@ -329,19 +358,21 @@ router.post('/approve', async (req, res) => {
 // POST /api/verifications/reject
 router.post('/reject', async (req, res) => {
   try {
+    const admin = requireAdmin(req, res);
+    if (!admin) return;
     const { id } = req.body || {};
     if (!id) return fail(res, 400, 'Missing verification id');
 
     const [updated] = await sequelize.query(
-      `UPDATE transaction_verifications SET status = 'rejected', resolved_at = NOW() WHERE id = :id AND status = 'pending'`,
-      { replacements: { id: Number(id) } }
+      `UPDATE transaction_verifications SET status = 'rejected', resolved_at = NOW() WHERE id = :id AND admin_id = :adminId AND status = 'pending'`,
+      { replacements: { id: Number(id), adminId: admin.id } }
     );
 
     if (!updated.affectedRows) return fail(res, 404, 'Pending verification not found');
 
     const [rows] = await sequelize.query(
-      `SELECT * FROM transaction_verifications WHERE id = :id LIMIT 1`,
-      { replacements: { id: Number(id) } }
+      `SELECT * FROM transaction_verifications WHERE id = :id AND admin_id = :adminId LIMIT 1`,
+      { replacements: { id: Number(id), adminId: admin.id } }
     );
 
     return ok(res, verificationDTO(rows[0]));

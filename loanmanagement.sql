@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS `admins` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `full_name` VARCHAR(100) NOT NULL,
   `email` VARCHAR(150) NOT NULL UNIQUE,
+  `phone` VARCHAR(50) DEFAULT '',
   `password_hash` VARCHAR(255) NOT NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`)
@@ -38,10 +39,12 @@ CREATE TABLE IF NOT EXISTS `members` (
   `loanUnpaid` TINYINT(1) NOT NULL DEFAULT 1,
   `transaction_pin` VARCHAR(255) NULL,
   `security_pin` VARCHAR(10) NULL,
+  `admin_id` VARCHAR(50) NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_members_status` (`status`),
-  KEY `idx_members_email` (`email`)
+  KEY `idx_members_email` (`email`),
+  KEY `idx_members_admin` (`admin_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- =========================
@@ -59,10 +62,12 @@ CREATE TABLE IF NOT EXISTS `approved_members` (
   `admin_phone` VARCHAR(50) DEFAULT NULL,
   `admin_email` VARCHAR(150) DEFAULT NULL,
   `admin_name` VARCHAR(100) DEFAULT NULL,
+  `transaction_pin` VARCHAR(255) NULL,
   `security_pin` VARCHAR(10) NULL,
   `verified_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  KEY `idx_approved_email` (`email`)
+  KEY `idx_approved_email` (`email`),
+  KEY `idx_approved_members_admin` (`admin_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- =========================
@@ -79,11 +84,13 @@ CREATE TABLE IF NOT EXISTS `deleted_members` (
   `security_pin` VARCHAR(10) NULL,
   `loanAmount` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
   `savingsAmount` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+  `admin_id` VARCHAR(50) DEFAULT NULL,
   `deleted_by` VARCHAR(100) NOT NULL DEFAULT 'admin',
   `deleted_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_deleted_members_original` (`original_id`),
-  KEY `idx_deleted_members_email` (`email`)
+  KEY `idx_deleted_members_email` (`email`),
+  KEY `idx_deleted_members_admin` (`admin_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- =========================
@@ -94,9 +101,11 @@ CREATE TABLE IF NOT EXISTS `denied_access` (
   `full_name` VARCHAR(100) NOT NULL,
   `email` VARCHAR(150) NOT NULL,
   `phone` VARCHAR(50) NOT NULL DEFAULT '',
+  `admin_id` VARCHAR(50) DEFAULT NULL,
   `denied_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `restriction_reason` VARCHAR(255) NOT NULL DEFAULT 'Admin denied',
-  PRIMARY KEY (`id`)
+  PRIMARY KEY (`id`),
+  KEY `idx_denied_access_admin` (`admin_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- =========================
@@ -115,6 +124,7 @@ CREATE TABLE IF NOT EXISTS `password_reset_temp` (
 CREATE TABLE IF NOT EXISTS `loans` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `borrower_id` INT UNSIGNED NOT NULL,
+  `admin_id` VARCHAR(50) DEFAULT NULL,
   `borrower_name` VARCHAR(150) NOT NULL,
   `amount` DECIMAL(18,2) NOT NULL,
   `duration` INT NOT NULL DEFAULT 0,
@@ -123,7 +133,8 @@ CREATE TABLE IF NOT EXISTS `loans` (
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_loans_borrower_id` (`borrower_id`),
-  KEY `idx_loans_status` (`status`)
+  KEY `idx_loans_status` (`status`),
+  KEY `idx_loans_admin` (`admin_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- =========================
@@ -133,13 +144,65 @@ CREATE TABLE IF NOT EXISTS `repayments` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `loan_id` INT UNSIGNED NOT NULL,
   `member_id` INT UNSIGNED NOT NULL,
+  `admin_id` VARCHAR(50) DEFAULT NULL,
   `member_name` VARCHAR(150) NOT NULL DEFAULT '',
   `amount` DECIMAL(18,2) NOT NULL,
   `payment_method` VARCHAR(100) NOT NULL DEFAULT '',
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_repayments_loan_id` (`loan_id`),
-  KEY `idx_repayments_member_id` (`member_id`)
+  KEY `idx_repayments_member_id` (`member_id`),
+  KEY `idx_repayments_admin` (`admin_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- =========================
+-- Member Savings
+-- =========================
+CREATE TABLE IF NOT EXISTS `member_savings` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `member_id` INT UNSIGNED NOT NULL,
+  `admin_id` VARCHAR(50) DEFAULT NULL,
+  `member_name` VARCHAR(150) NOT NULL,
+  `amount` DECIMAL(18,2) NOT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_member_savings_member_id` (`member_id`),
+  KEY `idx_member_savings_admin` (`admin_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- =========================
+-- Contributions
+-- =========================
+CREATE TABLE IF NOT EXISTS `contributions` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `member_id` INT UNSIGNED NOT NULL,
+  `admin_id` VARCHAR(50) DEFAULT NULL,
+  `member_name` VARCHAR(150) NOT NULL DEFAULT '',
+  `amount` DECIMAL(18,2) NOT NULL,
+  `payment_method` VARCHAR(100) NOT NULL,
+  `receipt_url` VARCHAR(255) NULL,
+  `status` VARCHAR(100) NOT NULL DEFAULT 'Pending Head Treasurer Reconciliation',
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_contributions_member_id` (`member_id`),
+  KEY `idx_contributions_admin` (`admin_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- =========================
+-- Expense Claims
+-- =========================
+CREATE TABLE IF NOT EXISTS `expense_claims` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `member_id` INT UNSIGNED NOT NULL,
+  `admin_id` VARCHAR(50) DEFAULT NULL,
+  `category` VARCHAR(150) NOT NULL,
+  `amount` DECIMAL(18,2) NOT NULL,
+  `receipt_url` VARCHAR(255) NOT NULL,
+  `status` VARCHAR(100) NOT NULL DEFAULT 'Pending Authorization',
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_expense_claims_member_id` (`member_id`),
+  KEY `idx_expense_claims_admin` (`admin_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- =========================
@@ -148,6 +211,7 @@ CREATE TABLE IF NOT EXISTS `repayments` (
 CREATE TABLE IF NOT EXISTS `transaction_verifications` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `member_id` INT UNSIGNED NOT NULL,
+  `admin_id` VARCHAR(50) DEFAULT NULL,
   `member_name` VARCHAR(150) NOT NULL,
   `email` VARCHAR(150) NOT NULL DEFAULT '',
   `phone` VARCHAR(50) NOT NULL DEFAULT '',
@@ -162,7 +226,8 @@ CREATE TABLE IF NOT EXISTS `transaction_verifications` (
   `resolved_at` TIMESTAMP NULL DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_verifications_status` (`status`),
-  KEY `idx_verifications_member` (`member_id`)
+  KEY `idx_verifications_member` (`member_id`),
+  KEY `idx_verifications_admin` (`admin_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- =========================
@@ -180,12 +245,20 @@ CREATE TABLE IF NOT EXISTS `app_settings` (
 -- =========================
 CREATE TABLE IF NOT EXISTS `meeting_minutes` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `admin_id` VARCHAR(50) DEFAULT NULL,
   `title` VARCHAR(255) NOT NULL,
-  `meeting_date` DATE NOT NULL,
-  `attendees` TEXT NOT NULL,
-  `notes` TEXT NOT NULL,
+  `date` DATE NOT NULL,
+  `venue` VARCHAR(255),
+  `chair` VARCHAR(255),
+  `attendees` TEXT,
+  `agenda` TEXT,
+  `body` TEXT,
+  `next_meeting_date` DATE,
+  `secretary` VARCHAR(255),
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`)
+  `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_meeting_minutes_admin` (`admin_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- =========================
@@ -195,9 +268,11 @@ CREATE TABLE IF NOT EXISTS `system_logs` (
   `id` VARCHAR(64) NOT NULL,
   `message` TEXT NOT NULL,
   `timestamp_str` VARCHAR(100) NOT NULL,
+  `admin_id` VARCHAR(50) DEFAULT NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  KEY `idx_logs_created` (`created_at`)
+  KEY `idx_logs_created` (`created_at`),
+  KEY `idx_system_logs_admin` (`admin_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- =========================
@@ -205,10 +280,13 @@ CREATE TABLE IF NOT EXISTS `system_logs` (
 -- =========================
 CREATE TABLE IF NOT EXISTS `chama_subsidiaries` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  `slug` VARCHAR(100) NOT NULL UNIQUE,
+  `slug` VARCHAR(100) NOT NULL,
   `display_name` VARCHAR(255) NOT NULL,
+  `admin_id` VARCHAR(50) DEFAULT NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`)
+  PRIMARY KEY (`id`),
+  KEY `idx_chama_subsidiaries_admin` (`admin_id`),
+  UNIQUE KEY `uniq_chama_subsidiaries_admin_slug` (`admin_id`, `slug`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Default subsidiaries seed data
@@ -224,9 +302,11 @@ CREATE TABLE IF NOT EXISTS `resolution_votes` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `vote_type` ENUM('Approve','Abstain','Reject') NOT NULL,
   `subsidiary_slug` VARCHAR(100) NOT NULL DEFAULT 'eldoret_main',
+  `admin_id` VARCHAR(50) DEFAULT NULL,
   `cast_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  KEY `idx_votes_subsidiary` (`subsidiary_slug`)
+  KEY `idx_votes_subsidiary` (`subsidiary_slug`),
+  KEY `idx_resolution_votes_admin` (`admin_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- =========================
@@ -234,9 +314,12 @@ CREATE TABLE IF NOT EXISTS `resolution_votes` (
 -- =========================
 CREATE TABLE IF NOT EXISTS `automation_admins` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  `email` VARCHAR(255) NOT NULL UNIQUE,
+  `email` VARCHAR(255) NOT NULL,
+  `admin_id` VARCHAR(50) DEFAULT NULL,
   `registered_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`)
+  PRIMARY KEY (`id`),
+  KEY `idx_automation_admins_admin` (`admin_id`),
+  UNIQUE KEY `uniq_automation_admins_admin_email` (`admin_id`, `email`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- =========================
@@ -244,6 +327,7 @@ CREATE TABLE IF NOT EXISTS `automation_admins` (
 -- =========================
 CREATE TABLE IF NOT EXISTS `scheduled_meetings` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `admin_id` VARCHAR(50) DEFAULT NULL,
   `title` VARCHAR(255) NOT NULL,
   `meeting_date` DATE NOT NULL,
   `meeting_time` TIME NOT NULL,
@@ -252,7 +336,8 @@ CREATE TABLE IF NOT EXISTS `scheduled_meetings` (
   `target_group` VARCHAR(100) NOT NULL DEFAULT 'all',
   `subsidiary_slug` VARCHAR(100) NOT NULL DEFAULT 'eldoret_main',
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`)
+  PRIMARY KEY (`id`),
+  KEY `idx_scheduled_meetings_admin` (`admin_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- ============================================================
@@ -287,6 +372,7 @@ SELECT
 -- 1. Corporate Users & Roles
 CREATE TABLE IF NOT EXISTS `corporate_users` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `admin_id` VARCHAR(50) DEFAULT NULL,
   `full_name` VARCHAR(100) NOT NULL,
   `email` VARCHAR(150) NOT NULL UNIQUE,
   `role` ENUM('Executive', 'Secretary', 'Admin') NOT NULL,
@@ -295,12 +381,14 @@ CREATE TABLE IF NOT EXISTS `corporate_users` (
   `current_workload` INT UNSIGNED DEFAULT 0,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  KEY `idx_corporate_users_admin` (`admin_id`),
   KEY `idx_corp_users_role` (`role`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- 2. Tasks & Automatic Routing
 CREATE TABLE IF NOT EXISTS `corporate_tasks` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `admin_id` VARCHAR(50) DEFAULT NULL,
   `title` VARCHAR(255) NOT NULL,
   `description` TEXT,
   `priority` ENUM('Low', 'Medium', 'High', 'Critical') DEFAULT 'Medium',
@@ -314,20 +402,24 @@ CREATE TABLE IF NOT EXISTS `corporate_tasks` (
   PRIMARY KEY (`id`),
   FOREIGN KEY (`creator_id`) REFERENCES `corporate_users`(`id`) ON DELETE CASCADE,
   FOREIGN KEY (`assignee_id`) REFERENCES `corporate_users`(`id`) ON DELETE SET NULL,
+  KEY `idx_corporate_tasks_admin` (`admin_id`),
   KEY `idx_corp_tasks_status` (`status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- 3. Room Bookings (Calendar Coordination)
 CREATE TABLE IF NOT EXISTS `corporate_rooms` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `admin_id` VARCHAR(50) DEFAULT NULL,
   `name` VARCHAR(100) NOT NULL,
   `capacity` INT UNSIGNED NOT NULL,
   `location` VARCHAR(150) DEFAULT '',
-  PRIMARY KEY (`id`)
+  PRIMARY KEY (`id`),
+  KEY `idx_corporate_rooms_admin` (`admin_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS `corporate_bookings` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `admin_id` VARCHAR(50) DEFAULT NULL,
   `room_id` INT UNSIGNED NOT NULL,
   `title` VARCHAR(255) NOT NULL,
   `organizer_id` INT UNSIGNED NOT NULL,
@@ -339,12 +431,14 @@ CREATE TABLE IF NOT EXISTS `corporate_bookings` (
   PRIMARY KEY (`id`),
   FOREIGN KEY (`room_id`) REFERENCES `corporate_rooms`(`id`) ON DELETE CASCADE,
   FOREIGN KEY (`organizer_id`) REFERENCES `corporate_users`(`id`) ON DELETE CASCADE,
+  KEY `idx_corporate_bookings_admin` (`admin_id`),
   INDEX `idx_corp_booking_overlap` (`room_id`, `start_time`, `end_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- 4. Document Control (AWS S3-backed)
 CREATE TABLE IF NOT EXISTS `corporate_documents` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `admin_id` VARCHAR(50) DEFAULT NULL,
   `filename` VARCHAR(255) NOT NULL,
   `s3_bucket` VARCHAR(100) NOT NULL,
   `s3_key` VARCHAR(512) NOT NULL,
@@ -354,23 +448,27 @@ CREATE TABLE IF NOT EXISTS `corporate_documents` (
   `hash_checksum` VARCHAR(64) NOT NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  FOREIGN KEY (`locked_by_id`) REFERENCES `corporate_users`(`id`) ON DELETE SET NULL
+  FOREIGN KEY (`locked_by_id`) REFERENCES `corporate_users`(`id`) ON DELETE SET NULL,
+  KEY `idx_corporate_documents_admin` (`admin_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS `corporate_signatures` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `admin_id` VARCHAR(50) DEFAULT NULL,
   `document_id` INT UNSIGNED NOT NULL,
   `signer_id` INT UNSIGNED NOT NULL,
   `signature_payload` TEXT NOT NULL,
   `signed_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   FOREIGN KEY (`document_id`) REFERENCES `corporate_documents`(`id`) ON DELETE CASCADE,
-  FOREIGN KEY (`signer_id`) REFERENCES `corporate_users`(`id`) ON DELETE CASCADE
+  FOREIGN KEY (`signer_id`) REFERENCES `corporate_users`(`id`) ON DELETE CASCADE,
+  KEY `idx_corporate_signatures_admin` (`admin_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- 5. Consolidated Communication Feed
 CREATE TABLE IF NOT EXISTS `corporate_communications` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `admin_id` VARCHAR(50) DEFAULT NULL,
   `source` ENUM('Email', 'Phone', 'Visitor', 'Chat') NOT NULL,
   `sender` VARCHAR(150) NOT NULL,
   `subject` VARCHAR(255) DEFAULT NULL,
@@ -378,23 +476,27 @@ CREATE TABLE IF NOT EXISTS `corporate_communications` (
   `is_resolved` TINYINT(1) DEFAULT 0,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  KEY `idx_corporate_communications_admin` (`admin_id`),
   KEY `idx_corp_comm_src` (`source`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- 6. Travel & Expenses (AWS S3-backed receipts)
 CREATE TABLE IF NOT EXISTS `corporate_travel_bookings` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `admin_id` VARCHAR(50) DEFAULT NULL,
   `executive_id` INT UNSIGNED NOT NULL,
   `destination` VARCHAR(150) NOT NULL,
   `itinerary_details` TEXT, -- Flight details JSON
   `status` ENUM('Draft', 'Submitted', 'Approved', 'Rejected') DEFAULT 'Draft',
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  FOREIGN KEY (`executive_id`) REFERENCES `corporate_users`(`id`) ON DELETE CASCADE
+  FOREIGN KEY (`executive_id`) REFERENCES `corporate_users`(`id`) ON DELETE CASCADE,
+  KEY `idx_corporate_travel_bookings_admin` (`admin_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS `corporate_expenses` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `admin_id` VARCHAR(50) DEFAULT NULL,
   `travel_id` INT UNSIGNED DEFAULT NULL,
   `amount` DECIMAL(15, 2) NOT NULL,
   `currency` VARCHAR(3) DEFAULT 'USD',
@@ -402,19 +504,22 @@ CREATE TABLE IF NOT EXISTS `corporate_expenses` (
   `status` ENUM('Pending', 'Approved', 'Paid') DEFAULT 'Pending',
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  FOREIGN KEY (`travel_id`) REFERENCES `corporate_travel_bookings`(`id`) ON DELETE SET NULL
+  FOREIGN KEY (`travel_id`) REFERENCES `corporate_travel_bookings`(`id`) ON DELETE SET NULL,
+  KEY `idx_corporate_expenses_admin` (`admin_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- 7. Performance Telemetry Metrics
 CREATE TABLE IF NOT EXISTS `corporate_performance_logs` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `admin_id` VARCHAR(50) DEFAULT NULL,
   `task_id` INT UNSIGNED NOT NULL,
   `secretary_id` INT UNSIGNED NOT NULL,
   `response_time_seconds` INT UNSIGNED NOT NULL,
   `completed_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   FOREIGN KEY (`task_id`) REFERENCES `corporate_tasks`(`id`) ON DELETE CASCADE,
-  FOREIGN KEY (`secretary_id`) REFERENCES `corporate_users`(`id`) ON DELETE CASCADE
+  FOREIGN KEY (`secretary_id`) REFERENCES `corporate_users`(`id`) ON DELETE CASCADE,
+  KEY `idx_corporate_performance_logs_admin` (`admin_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- ============================================================
@@ -429,6 +534,7 @@ CREATE TABLE IF NOT EXISTS `corporate_performance_logs` (
 --
 CREATE TABLE IF NOT EXISTS `safeguard_budgets_accounts` (
   `id`                     INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `admin_id`               VARCHAR(50) DEFAULT NULL,
   `budget_name`            VARCHAR(255) NOT NULL,
   `category`               ENUM('Operating','Capital','Project','Reserve','Contingency') NOT NULL DEFAULT 'Operating',
   `fiscal_year`            YEAR NOT NULL,
@@ -445,6 +551,7 @@ CREATE TABLE IF NOT EXISTS `safeguard_budgets_accounts` (
   `created_at`             TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at`             TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  KEY `idx_safeguard_budgets_accounts_admin` (`admin_id`),
   KEY `idx_sba_category` (`category`),
   KEY `idx_sba_fiscal_year` (`fiscal_year`),
   KEY `idx_sba_approval` (`committee_approval`)
@@ -457,6 +564,7 @@ CREATE TABLE IF NOT EXISTS `safeguard_budgets_accounts` (
 --
 CREATE TABLE IF NOT EXISTS `safeguard_compliance_logs` (
   `id`                     INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `admin_id`               VARCHAR(50) DEFAULT NULL,
   `log_type`               ENUM('Staff_Note','Legislation','Funder_Condition','Audit_Check','System_Control') NOT NULL,
   `staff_member_name`      VARCHAR(150) DEFAULT NULL,
   `staff_email`            VARCHAR(200) DEFAULT NULL,
@@ -470,6 +578,7 @@ CREATE TABLE IF NOT EXISTS `safeguard_compliance_logs` (
   `resolution_date`        DATE DEFAULT NULL,
   `created_at`             TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  KEY `idx_safeguard_compliance_logs_admin` (`admin_id`),
   KEY `idx_scl_type` (`log_type`),
   KEY `idx_scl_status` (`compliance_status`),
   KEY `idx_scl_severity` (`severity`)
@@ -482,6 +591,7 @@ CREATE TABLE IF NOT EXISTS `safeguard_compliance_logs` (
 --
 CREATE TABLE IF NOT EXISTS `safeguard_funding_sources` (
   `id`                     INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `admin_id`               VARCHAR(50) DEFAULT NULL,
   `source_name`            VARCHAR(255) NOT NULL,
   `source_type`            ENUM('Grant','Donation','Fundraising','Sales_Revenue','Membership_Fee','Investment_Return','Other') NOT NULL,
   `funder_body`            VARCHAR(255) DEFAULT NULL,
@@ -499,6 +609,7 @@ CREATE TABLE IF NOT EXISTS `safeguard_funding_sources` (
   `created_at`             TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at`             TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  KEY `idx_safeguard_funding_sources_admin` (`admin_id`),
   KEY `idx_sfs_type` (`source_type`),
   KEY `idx_sfs_status` (`status`),
   KEY `idx_sfs_dates` (`start_date`, `end_date`)
@@ -512,6 +623,7 @@ CREATE TABLE IF NOT EXISTS `safeguard_funding_sources` (
 --
 CREATE TABLE IF NOT EXISTS `safeguard_financial_forecasts` (
   `id`                     INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `admin_id`               VARCHAR(50) DEFAULT NULL,
   `forecast_name`          VARCHAR(255) NOT NULL,
   `forecast_type`          ENUM('Operational','Strategic','Reserves','Investment','What_If') NOT NULL DEFAULT 'Operational',
   `fiscal_year`            YEAR NOT NULL,
@@ -529,6 +641,7 @@ CREATE TABLE IF NOT EXISTS `safeguard_financial_forecasts` (
   `created_at`             TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at`             TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  KEY `idx_safeguard_financial_forecasts_admin` (`admin_id`),
   KEY `idx_sff_type` (`forecast_type`),
   KEY `idx_sff_year_qtr` (`fiscal_year`, `quarter`),
   KEY `idx_sff_risk` (`risk_factor`)
@@ -541,6 +654,7 @@ CREATE TABLE IF NOT EXISTS `safeguard_financial_forecasts` (
 --
 CREATE TABLE IF NOT EXISTS `safeguard_bank_ledgers` (
   `id`                     INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `admin_id`               VARCHAR(50) DEFAULT NULL,
   `account_name`           VARCHAR(200) NOT NULL,
   `account_number`         VARCHAR(50) DEFAULT NULL,
   `bank_name`              VARCHAR(200) DEFAULT NULL,
@@ -558,6 +672,7 @@ CREATE TABLE IF NOT EXISTS `safeguard_bank_ledgers` (
   `reconciled`             TINYINT(1) NOT NULL DEFAULT 0,
   `created_at`             TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  KEY `idx_safeguard_bank_ledgers_admin` (`admin_id`),
   KEY `idx_sbl_account` (`account_name`),
   KEY `idx_sbl_type` (`transaction_type`),
   KEY `idx_sbl_date` (`transaction_date`),
@@ -572,6 +687,7 @@ CREATE TABLE IF NOT EXISTS `safeguard_bank_ledgers` (
 --
 CREATE TABLE IF NOT EXISTS `safeguard_fixed_assets_insurance` (
   `id`                     INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `admin_id`               VARCHAR(50) DEFAULT NULL,
   `asset_name`             VARCHAR(255) NOT NULL,
   `asset_category`         ENUM('Land','Building','Vehicle','Equipment','Furniture','IT_Hardware','IT_Software','Stock','Other') NOT NULL,
   `asset_tag`              VARCHAR(100) DEFAULT NULL,
@@ -594,6 +710,7 @@ CREATE TABLE IF NOT EXISTS `safeguard_fixed_assets_insurance` (
   `created_at`             TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at`             TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  KEY `idx_safeguard_fixed_assets_insurance_admin` (`admin_id`),
   KEY `idx_sfai_category` (`asset_category`),
   KEY `idx_sfai_condition` (`condition_status`),
   KEY `idx_sfai_ins_status` (`insurance_status`),
@@ -609,6 +726,7 @@ CREATE TABLE IF NOT EXISTS `safeguard_fixed_assets_insurance` (
 CREATE OR REPLACE VIEW `v_safeguard_revised_forecasts` AS
 SELECT
   `id`,
+  `admin_id`,
   `forecast_name`,
   `forecast_type`,
   `fiscal_year`,

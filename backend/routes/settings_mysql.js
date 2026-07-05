@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { sequelize } = require('../models');
 const bcrypt = require('bcryptjs');
+const { requireAdmin } = require('../adminContext');
 
 async function ensureSettingsTable() {
     await sequelize.query(`
@@ -22,10 +23,11 @@ async function ensureSettingsTable() {
 }
 ensureSettingsTable().catch(console.error);
 
-async function verifyAdminPassword(password) {
+async function verifyAdminPassword(password, adminId) {
     if (!password) return false;
     const [admins] = await sequelize.query(
-        `SELECT password_hash FROM admins WHERE password_hash IS NOT NULL`
+        `SELECT password_hash FROM admins WHERE id = :adminId AND password_hash IS NOT NULL`,
+        { replacements: { adminId } }
     );
     for (const admin of admins) {
         if (admin.password_hash && await bcrypt.compare(String(password), admin.password_hash)) {
@@ -50,8 +52,10 @@ router.get('/blur', async (req, res) => {
 
 router.post('/verify-admin-password', async (req, res) => {
     try {
+        const admin = requireAdmin(req, res);
+        if (!admin) return;
         const { password } = req.body || {};
-        const isMatch = await verifyAdminPassword(password);
+        const isMatch = await verifyAdminPassword(password, admin.id);
         if (!isMatch) return res.json({ status: 'fail', message: 'Incorrect admin password.' });
         return res.json({ status: 'success', message: 'Admin password verified.' });
     } catch (e) {
@@ -62,12 +66,14 @@ router.post('/verify-admin-password', async (req, res) => {
 
 router.post('/blur', async (req, res) => {
     try {
+        const admin = requireAdmin(req, res);
+        if (!admin) return;
         const { password, blurEnabled } = req.body || {};
         if (!password || blurEnabled === undefined) {
             return res.json({ status: 'fail', message: 'Missing password or state.' });
         }
 
-        const isMatch = await verifyAdminPassword(password);
+        const isMatch = await verifyAdminPassword(password, admin.id);
         if (!isMatch) {
             return res.json({ status: 'fail', message: 'Incorrect admin password.' });
         }

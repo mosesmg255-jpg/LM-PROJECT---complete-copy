@@ -58,12 +58,29 @@ const API = (function(){
   return '/api';
 })();
 
+function getAdminSession() {
+  try {
+    const session = JSON.parse(sessionStorage.getItem('adminSession') || 'null');
+    return session && typeof session === 'object' ? session : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function adminAuthHeaders(extraHeaders = {}) {
+  const session = getAdminSession();
+  const headers = { 'Content-Type': 'application/json', ...extraHeaders };
+  if (session?.token) headers.Authorization = `Bearer ${session.token}`;
+  return headers;
+}
+
 async function apiCall(path, options = {}) {
   const url = `${API}/${path}`;
+  const headers = adminAuthHeaders(options.headers || {});
   const res  = await fetch(url, {
-    headers: { 'Content-Type': 'application/json' },
+    ...options,
+    headers,
     credentials: 'same-origin',
-    ...options
   });
   const body = await res.json();
   if (!res.ok) throw new Error(body.message || `API error: ${path}`);
@@ -190,20 +207,28 @@ function isUserEditingField() {
   return tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable;
 }
 
+function hasBlockingOverlayOpen() {
+  return Array.from(document.querySelectorAll('[id$="Modal"], .modal, dialog')).some(el => {
+    if (el.id === 'deletedRecordsModal' || el.id === 'deletedMembersModal' || el.id === 'adminPassModal') return true;
+    if (el.tagName === 'DIALOG') return el.open;
+    return getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden';
+  });
+}
+
 function startHomeAutoRefresh() {
   if (autoRefreshTimer) clearInterval(autoRefreshTimer);
   autoRefreshTimer = setInterval(refreshActiveHomeSection, AUTO_REFRESH_INTERVAL_MS);
 }
 
 async function refreshActiveHomeSection() {
-  if (autoRefreshRunning || document.hidden || isUserEditingField()) return;
+  if (autoRefreshRunning || document.hidden || isUserEditingField() || hasBlockingOverlayOpen()) return;
   autoRefreshRunning = true;
 
   try {
-    const refreshers = [loadDashboardTiles()];
+    const refreshers = [loadDashboardTiles({ background: true })];
 
     if (activeHomeSection === 'members') {
-      refreshers.push(loadVerificationDashboard());
+      refreshers.push(loadVerificationDashboard({ background: true }));
     } else if (activeHomeSection === 'automation') {
       refreshers.push(loadAutomationAdmins(), loadAutomationMeetings());
     } else if (activeHomeSection === 'repayments') {
@@ -318,7 +343,8 @@ async function deleteCheckedNotifications() {
 function pushMemberNotification(message) {
   try {
     const raw = localStorage.getItem('memberNotifications');
-    const arr = raw ? JSON.parse(raw) : [];
+    const parsed = raw ? JSON.parse(raw) : [];
+    const arr = Array.isArray(parsed) ? parsed : [];
     arr.unshift({ id: 'SYS-' + Date.now(), message, timestamp: new Date().toLocaleTimeString() });
     localStorage.setItem('memberNotifications', JSON.stringify(arr));
     localStorage.setItem(SYSTEM_SYNC_KEYS.NOTIFICATIONS, Date.now().toString());
@@ -328,14 +354,20 @@ function pushMemberNotification(message) {
 // a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 //  MEMBERS (dashboard-pools endpoint)
 // a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
-async function loadVerificationDashboard() {
+async function loadVerificationDashboard(options = {}) {
+  const background = !!options.background;
   const pendingBody  = document.getElementById('pendingApprovalsTableBody');
   const approvedBody = document.getElementById('approvedMembersTableBody');
   const deniedBody   = document.getElementById('deniedMembersTableBody');
+  const setBodyHTML = (el, html) => {
+    if (el && el.innerHTML !== html) el.innerHTML = html;
+  };
 
-  if (pendingBody)  pendingBody.innerHTML  = '<tr><td colspan="6" style="opacity:0.6; font-style:italic; padding:10px;">Loading pending members...</td></tr>';
-  if (approvedBody) approvedBody.innerHTML = '<tr><td colspan="5" style="opacity:0.6; font-style:italic; padding:10px;">Loading approved members...</td></tr>';
-  if (deniedBody)   deniedBody.innerHTML   = '<tr><td colspan="4" style="opacity:0.6; font-style:italic; padding:10px;">Loading denied members...</td></tr>';
+  if (!background) {
+    setBodyHTML(pendingBody, '<tr><td colspan="6" style="opacity:0.6; font-style:italic; padding:10px;">Loading pending members...</td></tr>');
+    setBodyHTML(approvedBody, '<tr><td colspan="5" style="opacity:0.6; font-style:italic; padding:10px;">Loading approved members...</td></tr>');
+    setBodyHTML(deniedBody, '<tr><td colspan="4" style="opacity:0.6; font-style:italic; padding:10px;">Loading denied members...</td></tr>');
+  }
 
   try {
     const data = await apiCall('members/dashboard-pools', { method: 'GET' });
@@ -352,7 +384,7 @@ async function loadVerificationDashboard() {
 
     // Pending table
     if (pendingBody) {
-      pendingBody.innerHTML = pendingMembers.length === 0
+      const pendingHTML = pendingMembers.length === 0
         ? '<tr><td colspan="6" style="opacity:0.6; font-style:italic; padding:10px;">No pending member signup requests.</td></tr>'
         : pendingMembers.map(m => `
             <tr>
@@ -368,6 +400,7 @@ async function loadVerificationDashboard() {
                 </div>
               </td>
             </tr>`).join('');
+      setBodyHTML(pendingBody, pendingHTML);
     }
 
     // Update Notification Bell for Pending
@@ -401,7 +434,7 @@ async function loadVerificationDashboard() {
 
     // Approved table
     if (approvedBody) {
-      approvedBody.innerHTML = membersArray.length === 0
+      const approvedHTML = membersArray.length === 0
         ? '<tr><td colspan="6" style="opacity:0.6; font-style:italic; padding:10px;">No approved members found.</td></tr>'
         : membersArray.map((m, idx) => `
             <tr>
@@ -414,6 +447,7 @@ async function loadVerificationDashboard() {
                 <button class="btn-del" style="padding:5px 12px; font-size:11px; background:#c62828; overflow:auto;" onclick="deleteApprovedMember('${m.id}', '${(m.full_name || m.name || '').replace(/'/g, "\\'")}')">Delete</button>
               </td>
             </tr>`).join('');
+      setBodyHTML(approvedBody, approvedHTML);
     }
 
     // Denied table
@@ -689,7 +723,7 @@ function toggleLoanSelection(loanId, isChecked) {
 async function verifyAdminPassword(password) {
   const res = await fetch('/api/settings/verify-admin-password', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: adminAuthHeaders(),
     body: JSON.stringify({ password })
   });
   const data = await res.json();
@@ -1004,7 +1038,7 @@ function deleteApprovedMember(memberId, memberName) {
   showAdminPasswordModal(`Delete Member: ${memberName}`, async (pass, modal, errorDiv) => {
     const res = await fetch(`/api/members/approved/${memberId}`, {
       method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
+      headers: adminAuthHeaders(),
       body: JSON.stringify({ password: pass })
     });
     const data = await res.json();
@@ -1095,13 +1129,14 @@ async function renderRepaymentsLedger() {
 // a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
 //  CONTROL SECTOR DASHBOARD TILES  (DB stats)
 // a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*
-async function loadDashboardTiles() {
+async function loadDashboardTiles(options = {}) {
   try {
     const stats = await apiCall('loans/stats', { method: 'GET' });
 
     const setTile = (id, val) => {
       const el = document.getElementById(id);
-      if (el) el.innerText = val ?? 0;
+      const next = String(val ?? 0);
+      if (el && el.innerText !== next) el.innerText = next;
     };
 
     setTile('tile-loanApplications', stats.loan_applications);
@@ -1123,7 +1158,9 @@ async function loadDashboardTiles() {
     const lc = document.getElementById('metricLoansCount');
     if (lc) lc.innerText = stats.loan_applications;
 
-    logNotification(`Dashboard: Refreshed tile counts at ${new Date().toLocaleTimeString()}`);
+    if (!options.background) {
+      logNotification(`Dashboard: Refreshed tile counts at ${new Date().toLocaleTimeString()}`);
+    }
   } catch (e) {
     console.warn('[loadDashboardTiles] failed:', e.message);
   }
@@ -1392,16 +1429,16 @@ function syncComplianceFormView() {
     : `as i  <strong>Validation Status:</strong> POLICY VIOLATION detected for <strong>${member.full_name || member.name}</strong>. Loan exceeds 3x savings limit!`;
   preview.innerHTML = `
     <div style="font-family:monospace; font-size:12px; line-height:1.8;">
-      <strong>CHAMA OFFICIAL REGISTRY</strong><br>
-      a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"<br>
+      <strong><h4 style=" text-align: center; text-decoration: underline;">OFFICIAL REGISTRY SHEET</h4></strong><br>
+      <br>
       Member: ${member.full_name || member.name}<br>
-      Email:  ${member.email}<br>
+      Email: <a href="mailto:${member.email}">${member.email}</a><br>
       ID:     ${member.id}<br>
-      a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"<br>
+    -----------------------------------------<br>
       Loan Balance:   KES ${loan.toFixed(2)}<br>
       Savings:        KES ${savings.toFixed(2)}<br>
       3x Cap:         KES ${cap.toFixed(2)}<br>
-      a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"a"<br>
+    -----------------------------------------<br>
       Status: ${ok ? 'a... COMPLIANT' : 'as i  OVER LIMIT'}
     </div>`;
 }

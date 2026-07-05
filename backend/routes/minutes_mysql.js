@@ -1,5 +1,6 @@
 const express = require('express');
 const { sequelize } = require('../models');
+const { requireAdmin, getFallbackAdminId } = require('../adminContext');
 
 const router = express.Router();
 
@@ -12,6 +13,7 @@ function fail(res, code, message) { return res.status(code).json({ status: 'fail
     await sequelize.query(`
       CREATE TABLE IF NOT EXISTS meeting_minutes (
         id              INT AUTO_INCREMENT PRIMARY KEY,
+        admin_id        VARCHAR(50) DEFAULT NULL,
         title           VARCHAR(255) NOT NULL,
         date            DATE NOT NULL,
         venue           VARCHAR(255),
@@ -25,6 +27,15 @@ function fail(res, code, message) { return res.status(code).json({ status: 'fail
         updated_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     `);
+    try { await sequelize.query(`ALTER TABLE meeting_minutes ADD COLUMN admin_id VARCHAR(50) DEFAULT NULL`); } catch (_) {}
+    try { await sequelize.query(`ALTER TABLE meeting_minutes ADD INDEX idx_meeting_minutes_admin (admin_id)`); } catch (_) {}
+    const fallbackAdminId = await getFallbackAdminId(sequelize);
+    if (fallbackAdminId) {
+      await sequelize.query(
+        `UPDATE meeting_minutes SET admin_id = :adminId WHERE admin_id IS NULL OR admin_id = ''`,
+        { replacements: { adminId: fallbackAdminId } }
+      );
+    }
     console.log('[minutes] Table ready.');
   } catch (e) {
     console.error('[minutes] Table init error:', e.message);
@@ -33,12 +44,15 @@ function fail(res, code, message) { return res.status(code).json({ status: 'fail
 
 async function listMinutes(req, res) {
   try {
+    const admin = requireAdmin(req, res);
+    if (!admin) return;
     const rows = await sequelize.query(
-      `SELECT id, title, date, venue, chair, attendees, agenda, body,
+      `SELECT id, admin_id, title, date, venue, chair, attendees, agenda, body,
               next_meeting_date, secretary, created_at
        FROM meeting_minutes
+       WHERE admin_id = :adminId
        ORDER BY date DESC, id DESC`,
-      { type: sequelize.QueryTypes.SELECT }
+      { type: sequelize.QueryTypes.SELECT, replacements: { adminId: admin.id } }
     );
     return ok(res, rows);
   } catch (e) {
@@ -54,6 +68,8 @@ router.get('/list', listMinutes);
 //  POST /api/minutes/save 
 router.post('/save', async (req, res) => {
   try {
+    const admin = requireAdmin(req, res);
+    if (!admin) return;
     const {
       title, date, venue, chair, attendees,
       agenda, body, next_meeting_date, secretary
@@ -65,12 +81,13 @@ router.post('/save', async (req, res) => {
 
     const [result] = await sequelize.query(
       `INSERT INTO meeting_minutes
-         (title, date, venue, chair, attendees, agenda, body, next_meeting_date, secretary)
+         (admin_id, title, date, venue, chair, attendees, agenda, body, next_meeting_date, secretary)
        VALUES
-         (:title, :date, :venue, :chair, :attendees, :agenda, :body, :next_meeting_date, :secretary)`,
+         (:admin_id, :title, :date, :venue, :chair, :attendees, :agenda, :body, :next_meeting_date, :secretary)`,
       {
         type: sequelize.QueryTypes.INSERT,
         replacements: {
+          admin_id:           admin.id,
           title:             String(title),
           date:              String(date),
           venue:             String(venue  || ''),
@@ -94,12 +111,14 @@ router.post('/save', async (req, res) => {
 //  DELETE /api/minutes/delete/:id 
 router.delete('/delete/:id', async (req, res) => {
   try {
+    const admin = requireAdmin(req, res);
+    if (!admin) return;
     const id = Number(req.params.id);
     if (!id) return fail(res, 400, 'Invalid id');
 
     await sequelize.query(
-      `DELETE FROM meeting_minutes WHERE id = :id`,
-      { type: sequelize.QueryTypes.DELETE, replacements: { id } }
+      `DELETE FROM meeting_minutes WHERE id = :id AND admin_id = :adminId`,
+      { type: sequelize.QueryTypes.DELETE, replacements: { id, adminId: admin.id } }
     );
 
     return ok(res, { deleted: true, id });
@@ -112,12 +131,14 @@ router.delete('/delete/:id', async (req, res) => {
 //  GET /api/minutes/:id  (single record) 
 router.get('/:id', async (req, res) => {
   try {
+    const admin = requireAdmin(req, res);
+    if (!admin) return;
     const id = Number(req.params.id);
     if (!id) return fail(res, 400, 'Invalid id');
 
     const rows = await sequelize.query(
-      `SELECT * FROM meeting_minutes WHERE id = :id LIMIT 1`,
-      { type: sequelize.QueryTypes.SELECT, replacements: { id } }
+      `SELECT * FROM meeting_minutes WHERE id = :id AND admin_id = :adminId LIMIT 1`,
+      { type: sequelize.QueryTypes.SELECT, replacements: { id, adminId: admin.id } }
     );
 
     if (!rows.length) return fail(res, 404, 'Record not found');

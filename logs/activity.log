@@ -2520,3 +2520,16 @@
 2026-07-02T15:49:26.698Z http_request: route=/api/health | enc_ip=12ca17b49af2 | took=124.34ms
 2026-07-03T13:27:54.442Z members.create.success: moses | moses@gmail.com | route=/api/members/create | enc_ip=12ca17b49af2 | took=580.26ms
 2026-07-03T13:32:47.312Z members.login.success: moses@gmail.com | route=/api/members/login | enc_ip=12ca17b49af2 | took=170.75ms
+2026-07-03T15:11:42.145Z members.login.fail: moses@gmail.com | reason=bad_password | route=/api/members/login | enc_ip=12ca17b49af2 | took=85.68ms
+2026-07-03T15:12:00.492Z members.login.success: moses@gmail.com | route=/api/members/login | enc_ip=12ca17b49af2 | took=98.79ms
+2026-07-05T15:51:17.794Z members.create.success: Micro account MG | officialmugomoses@gmail.com | route=/api/members/create | enc_ip=12ca17b49af2 | took=474.40ms
+2026-07-05T15:52:34.997Z members.login.success: officialmugomoses@gmail.com | route=/api/members/login | enc_ip=12ca17b49af2 | took=186.09ms
+2026-07-05T15:54:35.392Z members.login.success: officialmugomoses@gmail.com | route=/api/members/login | enc_ip=12ca17b49af2 | took=143.78ms
+2026-07-05T16:36:49.008Z members.login.fail: officialmugomoses@gmail.com | reason=bad_password | route=/api/members/login | enc_ip=12ca17b49af2 | took=119.93ms
+2026-07-05T16:37:00.710Z members.login.fail: officialmugomoses@gmail.com | reason=bad_password | route=/api/members/login | enc_ip=12ca17b49af2 | took=96.81ms
+2026-07-05T16:37:25.782Z members.create.fail: officialmugomoses@gmail.com | reason=exists | route=/api/members/create | enc_ip=12ca17b49af2 | took=10.67ms
+2026-07-05T16:37:39.485Z members.login.success: officialmugomoses@gmail.com | route=/api/members/login | enc_ip=12ca17b49af2 | took=97.83ms
+2026-07-05T16:38:19.609Z members.login.success: officialmugomoses@gmail.com | route=/api/members/login | enc_ip=12ca17b49af2 | took=129.29ms
+2026-07-05T18:24:38.373Z members.create.fail: officialmugomoses@gmail.com | reason=exists | route=/api/members/create | enc_ip=12ca17b49af2 | took=24.94ms
+2026-07-05T18:25:11.558Z members.create.success: Moses Mugo | officialmugomoses1@gmail.com | route=/api/members/create | enc_ip=12ca17b49af2 | took=366.12ms
+2026-07-05T19:32:37.122Z members.create.success: Micro account MG | officialmugomoses2@gmail.com | session=tok:Bearer eyJpZ | route=/api/members/create | enc_ip=12ca17b49af2 | took=794.61ms

@@ -11,6 +11,7 @@ module.exports = (sequelize) =>
       },
 
       borrower_id: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false, index: true },
+      admin_id: { type: DataTypes.STRING(50), allowNull: true, index: true },
 
       borrower_name: { type: DataTypes.STRING(150), allowNull: false },
 
@@ -32,4 +33,3 @@ module.exports = (sequelize) =>
       timestamps: false
     }
   );
-
